@@ -3,7 +3,7 @@
 // ============================================================
 // 这个文件处理大数据量的操作：
 //   批量导入（batchAdd）— 支持追加模式和覆盖模式
-//   批量删除（batchDelete）— 只能删自己创建的
+//   批量删除（batchDelete）— 路由层限制为管理员操作
 //   本地迁移（migrateLocal）— 从本地存储迁到云
 //   扁平化迁移（migrateFlatten）— 旧格式→新格式
 // ============================================================
@@ -11,29 +11,52 @@
 const { db, _ } = require('./constants');
 const { getDoc } = require('./records');
 
+const MAX_IMPORT_ROWS = 1000;
+const MAX_MIGRATION_ROWS = 1000;
+
+function clean(value) {
+  return String(value || '').trim();
+}
+
+function buildRecorderMeta(data) {
+  const recorder = (data && data.recorder) || {};
+  return {
+    realName: clean(recorder.realName || recorder.recorderRealName),
+    nickname: clean(recorder.nickname || recorder.recorderNickname),
+    position: clean(recorder.position || recorder.recorderPosition),
+    province: clean(recorder.province || recorder.region || recorder.recorderProvince),
+    city: clean(recorder.city || recorder.recorderCity),
+    district: clean(recorder.district || recorder.recorderDistrict),
+  };
+}
+
 // ============================================================
 // batchAdd：批量导入记录
 // data：{ records: 记录数组, mode: 'append'或'replace' }
 // openid：操作者
-// 注意：如果 mode='replace'，会先清空所有数据再导入
+// 注意：如果 mode='replace'，管理员清空全部数据
 // ============================================================
-async function batchAdd(data, openid) {
+async function batchAdd(data, openid, options = {}) {
   const records = data.records || [];
   if (records.length === 0) return { success: false, message: '无数据' };
+  if (records.length > MAX_IMPORT_ROWS) {
+    return { success: false, message: `单次最多导入${MAX_IMPORT_ROWS}条，请拆分文件后再导入` };
+  }
+  const recorder = buildRecorderMeta(data);
 
-  // 覆盖模式：先清空所有现有的数据
+  // 覆盖模式：先清空对应范围的现有数据
   if (data.mode === 'replace') {
     const MAX_LIMIT = 100;
-    const countResult = await db.collection('channels').count();
-    const total = countResult.total;
-    if (total > 0) {
-      const batchTimes = Math.ceil(total / MAX_LIMIT);
-      for (let i = 0; i < batchTimes; i++) {
-        // 每次取 100 条并删除
-        const res = await db.collection('channels').skip(i * MAX_LIMIT).limit(MAX_LIMIT).get();
-        const removeTasks = res.data.map((doc) => db.collection('channels').doc(doc._id).remove());
-        await Promise.all(removeTasks);
+    const canReplaceAll = !!options.canReplaceAll;
+    while (true) {
+      let query = db.collection('channels');
+      if (!canReplaceAll) {
+        query = query.where({ creatorUserId: openid });
       }
+      const res = await query.limit(MAX_LIMIT).get();
+      if (res.data.length === 0) break;
+      const removeTasks = res.data.map((doc) => db.collection('channels').doc(doc._id).remove());
+      await Promise.all(removeTasks);
     }
   }
 
@@ -47,7 +70,7 @@ async function batchAdd(data, openid) {
     phone: item.phone || '', wechat: item.wechat || '',
     age: item.age || '', remark: item.remark || '',
     baseSalary: item.baseSalary || '',
-    blacklisted: item.blacklisted || /黑名单/.test(item.internalTag || ''),
+    blacklisted: item.blacklisted || /风险标记|黑名单/.test(item.internalTag || ''),
     quality: item.quality || /优质/.test(item.internalTag || ''),
     kaTags: Array.isArray(item.kaTags)
       ? item.kaTags
@@ -57,11 +80,13 @@ async function batchAdd(data, openid) {
     healthCert: { status: 'none' },
     hired: false, hiredBy: '', hiredAt: '',
     likes: [], comments: [], hireHistory: [],
-    recorderUserId: item.recorderUserId || openid,
-    recorderNickname: item.recorderNickname || '',
-    recorderPosition: item.recorderPosition || '',
-    recorderProvince: item.recorderProvince || '',
-    recorderCity: item.recorderCity || '',
+    recorderUserId: openid,
+    recorderRealName: item.recorderRealName || item.recorderName || item.realName || recorder.realName,
+    recorderNickname: item.recorderNickname || item.nickname || recorder.nickname,
+    recorderPosition: item.recorderPosition || item.position || recorder.position,
+    recorderProvince: item.recorderProvince || item.recorderRegion || recorder.province,
+    recorderCity: item.recorderCity || recorder.city,
+    recorderDistrict: item.recorderDistrict || recorder.district,
     creatorUserId: openid,
     createdAt: now,
   }));
@@ -78,24 +103,26 @@ async function batchAdd(data, openid) {
 }
 
 // ============================================================
-// batchDelete：批量删除（只能删自己创建的）
+// batchDelete：批量删除
 // data：{ ids: 要删除的记录ID数组 }
 // openid：操作者
+// options.canDeleteAny=true 时允许管理员删除团队记录
 // ============================================================
-async function batchDelete(data, openid) {
+async function batchDelete(data, openid, options = {}) {
   const ids = data.ids || [];
   if (ids.length === 0) return { success: false, message: '无ID' };
 
   let deleted = 0;
   const batchSize = 100;
+  const canDeleteAny = !!options.canDeleteAny;
   // 分批处理
   for (let i = 0; i < ids.length; i += batchSize) {
     const batch = ids.slice(i, i + batchSize);
     // 查找这些ID的记录
     const res = await db.collection('channels').where({ id: _.in(batch) }).get();
-    // 只删除自己创建的那些
+    // 普通用户只删除自己创建的；管理员删除本批次全部命中的记录
     const tasks = res.data
-      .filter((doc) => doc.creatorUserId === openid)
+      .filter((doc) => canDeleteAny || doc.creatorUserId === openid)
       .map((doc) => db.collection('channels').doc(doc._id).remove());
     await Promise.all(tasks);
     deleted += tasks.length;
@@ -113,8 +140,12 @@ async function migrateLocal(data, openid) {
   if (!data.records || data.records.length === 0) {
     return { success: false, message: '无数据可迁移' };
   }
+  if (data.records.length > MAX_MIGRATION_ROWS) {
+    return { success: false, message: `单次最多迁移${MAX_MIGRATION_ROWS}条，请分批迁移` };
+  }
 
   const now = Date.now();
+  const recorder = buildRecorderMeta(data);
   const docs = data.records.map((item, index) => ({
     id: item.id || now + index,
     sn: item.sn || 0,
@@ -128,10 +159,12 @@ async function migrateLocal(data, openid) {
     hired: item.hired || false, hiredBy: item.hiredBy || '', hiredAt: item.hiredAt || '',
     likes: item.likes || [], comments: item.comments || [], hireHistory: item.hireHistory || [],
     recorderUserId: item.recorderUserId || openid,
-    recorderNickname: item.recorderNickname || '',
-    recorderPosition: item.recorderPosition || '',
-    recorderProvince: item.recorderProvince || '',
-    recorderCity: item.recorderCity || '',
+    recorderRealName: item.recorderRealName || item.recorderName || item.realName || recorder.realName,
+    recorderNickname: item.recorderNickname || item.nickname || recorder.nickname,
+    recorderPosition: item.recorderPosition || item.position || recorder.position,
+    recorderProvince: item.recorderProvince || item.recorderRegion || recorder.province,
+    recorderCity: item.recorderCity || recorder.city,
+    recorderDistrict: item.recorderDistrict || recorder.district,
     creatorUserId: item.creatorUserId || openid,
     createdAt: now,
   }));
@@ -192,8 +225,10 @@ async function migrateFlatten(data, openid) {
         hired: false, hiredBy: '', hiredAt: '',
         likes: oldDoc.likes || [], comments: oldDoc.comments || [], hireHistory: [],
         recorderUserId: oldDoc.creatorUserId || openid,
-        recorderNickname: '', recorderPosition: '',
-        recorderProvince: '', recorderCity: '',
+        recorderRealName: oldDoc.recorderRealName || '',
+        recorderNickname: oldDoc.recorderNickname || '', recorderPosition: oldDoc.recorderPosition || '',
+        recorderProvince: oldDoc.recorderProvince || '', recorderCity: oldDoc.recorderCity || '',
+        recorderDistrict: oldDoc.recorderDistrict || '',
         creatorUserId: oldDoc.creatorUserId || openid,
         createdAt: oldDoc.createdAt || now,
       });
@@ -219,10 +254,12 @@ async function migrateFlatten(data, openid) {
           hiredBy: p.hiredBy || '', hiredAt: p.hiredAt || '',
           likes: p.likes || [], comments: p.comments || [], hireHistory: p.hireHistory || [],
           recorderUserId: p.recorderUserId || oldDoc.creatorUserId || openid,
-          recorderNickname: p.recorderNickname || '',
-          recorderPosition: p.recorderPosition || '',
+          recorderRealName: p.recorderRealName || oldDoc.recorderRealName || '',
+          recorderNickname: p.recorderNickname || oldDoc.recorderNickname || '',
+          recorderPosition: p.recorderPosition || oldDoc.recorderPosition || '',
           recorderProvince: p.recorderProvince || oldDoc.province || '',
           recorderCity: p.recorderCity || oldDoc.city || '',
+          recorderDistrict: p.recorderDistrict || oldDoc.district || '',
           creatorUserId: oldDoc.creatorUserId || openid,
           createdAt: oldDoc.createdAt || now,
         });

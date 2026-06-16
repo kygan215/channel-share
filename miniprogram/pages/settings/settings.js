@@ -1,78 +1,136 @@
-// ============================================================
-// 设置页面
-// 功能：记录权限管理、手机号绑定
-// ============================================================
-
-const { checkAuth, verifyMyWhitelist } = require('../../utils/channel-service');
+const {
+  checkAuth,
+  applyWhitelist,
+  loginByWechat,
+  hasTeamDataAccess,
+} = require('../../utils/channel-service');
+const {
+  applyAdminTaskTabBadge,
+  formatBadgeText,
+  refreshAdminTaskSummary,
+} = require('../../utils/admin-tasks');
 
 Page({
   data: {
-    // 权限开关
     permAdd: true,
     permEdit: true,
     permDelete: true,
     permPromoter: true,
     permReview: true,
-    // 手机号
+
     phone: '',
-    // 管理员状态
+    phoneVerified: false,
+    loginAgreed: false,
+    loginMode: '',
+    loginMethod: '',
+    loginMethodText: '',
+    loginReady: false,
+    wechatLoginBusy: false,
+    applyReason: '',
+    applicationPreview: '',
+
     isAdmin: false,
+    isAuthorized: false,
+    isMember: false,
     myOpenid: '',
     users: [],
     showAddAdmin: false,
     addOpenid: '',
-    // 白名单管理
+
     whitelist: [],
     whitelistBatchText: '',
     showAddWhitelist: false,
+    pendingHealthCertCount: 0,
+    pendingApplicationCount: 0,
+    applicationTotal: 0,
+    adminTaskTotal: 0,
+    adminTaskBadgeText: '',
+    applicationListError: '',
   },
 
   async onShow() {
     this.loadSettings();
     this.loadPhone();
+    this.loadLoginState();
     await this.loadAdminInfo();
   },
 
-  // ============================================================
-  // 加载管理员信息 + 白名单
-  // ============================================================
   async loadAdminInfo() {
     const auth = await checkAuth();
-    const myOpenid = wx.getStorageSync('_openid') || '';
+    const myOpenid = auth.openid || wx.getStorageSync('_openid') || '';
+    if (auth.openid) {
+      wx.setStorageSync('_openid', auth.openid);
+      const userInfo = wx.getStorageSync('userInfo') || {};
+      wx.setStorageSync('userInfo', { ...userInfo, openid: auth.openid });
+    }
+
     this.setData({
-      isAdmin: auth.isAdmin,
+      isAdmin: !!auth.isAdmin,
+      isAuthorized: hasTeamDataAccess(auth),
+      isMember: !!(auth.isMember || auth.canUseOwnData || auth.registered || auth.role === 'member'),
       myOpenid,
     });
-    if (auth.isAdmin) {
-      try {
-        const [userRes, wlRes] = await Promise.all([
-          wx.cloud.callFunction({ name: 'channel', data: { action: 'authListUsers' } }),
-          wx.cloud.callFunction({ name: 'channel', data: { action: 'whitelistList' } }),
-        ]);
-        const users = (userRes.result && userRes.result.success) ? userRes.result.data : [];
-        const whitelist = (wlRes.result && wlRes.result.success) ? wlRes.result.data : [];
-        // 格式化日期，避免 WXML 中不能用 new Date()
-        const fmtUsers = users.map(u => ({
+
+    if (!auth.isAdmin) {
+      wx.removeStorageSync('admin_task_summary');
+      applyAdminTaskTabBadge(0);
+      this.setData({
+        users: [],
+        whitelist: [],
+        showAddAdmin: false,
+        addOpenid: '',
+        showAddWhitelist: false,
+        whitelistBatchText: '',
+        pendingHealthCertCount: 0,
+        pendingApplicationCount: 0,
+        applicationTotal: 0,
+        adminTaskTotal: 0,
+        adminTaskBadgeText: '',
+        applicationListError: '',
+      });
+      return;
+    }
+
+    try {
+      const [userRes, wlRes, appRes, taskSummary] = await Promise.all([
+        wx.cloud.callFunction({ name: 'channel', data: { action: 'authListUsers' } }),
+        wx.cloud.callFunction({ name: 'channel', data: { action: 'whitelistList' } }),
+        wx.cloud.callFunction({ name: 'channel', data: { action: 'whitelistApplicationList' } }),
+        refreshAdminTaskSummary({ confirmedAdmin: true }),
+      ]);
+
+      const users = (userRes.result && userRes.result.success) ? userRes.result.data : [];
+      const whitelist = (wlRes.result && wlRes.result.success) ? wlRes.result.data : [];
+      const applications = (appRes.result && appRes.result.success) ? appRes.result.data : [];
+      const applicationListError = (appRes.result && !appRes.result.success) ? appRes.result.message : '';
+      const pendingHealthCertCount = Number(taskSummary.pendingHealthCertCount || 0);
+      const pendingApplicationCount = Number(taskSummary.pendingWhitelistApplicationCount || 0)
+        || applications.filter(a => (a.status || 'pending') === 'pending').length;
+      const adminTaskTotal = pendingHealthCertCount + pendingApplicationCount;
+
+      this.setData({
+        users: users.map(u => ({
           ...u,
+          _roleText: u.role === 'admin' ? '管理员' : (u.role === 'viewer' ? '授权成员' : (u.role || '未知角色')),
+          _removeText: u.role === 'viewer' ? '撤销授权' : '移除',
           _createdAt: u.createdAt ? new Date(u.createdAt).toLocaleDateString('zh-CN') : '',
-        }));
-        const fmtWhitelist = whitelist.map(w => ({
+        })),
+        whitelist: whitelist.map(w => ({
           ...w,
           _createdAt: w.createdAt ? new Date(w.createdAt).toLocaleDateString('zh-CN') : '',
-        }));
-        this.setData({
-          users: fmtUsers,
-          whitelist: fmtWhitelist,
-        });
-      } catch (e) {
-        console.error('加载数据失败', e);
-      }
+        })),
+        pendingHealthCertCount,
+        pendingApplicationCount,
+        applicationTotal: applications.length,
+        adminTaskTotal,
+        adminTaskBadgeText: adminTaskTotal > 0 ? formatBadgeText(adminTaskTotal) : '',
+        applicationListError,
+      });
+    } catch (e) {
+      console.error('加载管理员数据失败', e);
     }
   },
 
-  // ============================================================
-  // 加载权限设置
-  // ============================================================
   loadSettings() {
     const settings = wx.getStorageSync('appSettings') || {};
     this.setData({
@@ -84,18 +142,33 @@ Page({
     });
   },
 
-  // ============================================================
-  // 加载手机号
-  // ============================================================
   loadPhone() {
     const userInfo = wx.getStorageSync('userInfo') || {};
-    this.setData({ phone: userInfo.phone || '' });
+    this.setData({
+      phone: userInfo.phone || '',
+      phoneVerified: !!userInfo.phoneVerified,
+    });
+    this.updateApplicationPreview();
   },
 
-  // ============================================================
-  // 保存设置
-  // ============================================================
+  loadLoginState() {
+    const userInfo = wx.getStorageSync('userInfo') || {};
+    const loginMethod = userInfo.loginMethod === 'wechat' ? 'wechat' : '';
+    const loginMethodText = loginMethod === 'wechat' ? '微信快捷登录' : '';
+    this.setData({
+      loginAgreed: !!wx.getStorageSync('settings_login_terms_agreed'),
+      loginMethod,
+      loginMethodText,
+      loginReady: loginMethod === 'wechat',
+      loginMode: loginMethod ? '' : (wx.getStorageSync('settings_login_terms_agreed') ? 'wechat' : ''),
+    });
+  },
+
   saveSettings() {
+    if (!this.data.isAdmin) {
+      wx.showToast({ title: '无权限', icon: 'none' });
+      return;
+    }
     wx.setStorageSync('appSettings', {
       permAdd: this.data.permAdd,
       permEdit: this.data.permEdit,
@@ -106,89 +179,319 @@ Page({
     wx.showToast({ title: '设置已保存', icon: 'success' });
   },
 
-  // ============================================================
-  // 切换权限开关
-  // ============================================================
   togglePerm(e) {
+    if (!this.data.isAdmin) {
+      wx.showToast({ title: '无权限', icon: 'none' });
+      return;
+    }
     const field = e.currentTarget.dataset.field;
     const key = `perm${field.charAt(0).toUpperCase() + field.slice(1)}`;
     this.setData({ [key]: !this.data[key] });
     this.saveSettings();
   },
 
-  // ============================================================
-  // 手动输入手机号
-  // ============================================================
   onPhoneInput(e) {
-    this._savePhone(e.detail.value);
+    const nextPhone = String(e.detail.value || '').trim();
+    this.setData({ phone: nextPhone });
+    this.updateApplicationPreview();
   },
 
-  // ============================================================
-  // 保存手机号到 userInfo
-  // ============================================================
-  _savePhone(phone) {
-    const userInfo = wx.getStorageSync('userInfo') || {};
-    userInfo.phone = phone;
-    wx.setStorageSync('userInfo', userInfo);
-    this.setData({ phone });
+  toggleLoginAgree() {
+    const loginAgreed = !this.data.loginAgreed;
+    wx.setStorageSync('settings_login_terms_agreed', loginAgreed);
+    this.setData({
+      loginAgreed,
+      loginMode: loginAgreed ? (this.data.loginMode || 'wechat') : '',
+    });
   },
 
-  // ============================================================
-  // 确认手机号
-  // ============================================================
-  confirmPhone() {
-    const phone = this.data.phone.trim();
-    if (!phone) {
-      wx.showToast({ title: '请输入手机号', icon: 'none' });
+  selectLoginMode(e) {
+    if (!this.data.loginAgreed) {
+      wx.showToast({ title: '请先阅读并同意登录条款', icon: 'none' });
       return;
     }
-    if (!/^1\d{10}$/.test(phone)) {
-      wx.showToast({ title: '手机号格式不正确', icon: 'none' });
-      return;
-    }
-    wx.showToast({ title: '手机号已保存', icon: 'success' });
+    const mode = e.currentTarget.dataset.mode || '';
+    this.setData({ loginMode: this.data.loginMode === mode ? '' : mode });
   },
 
-  // ============================================================
-  // 验证白名单身份
-  // ============================================================
-  async verifyWhitelist() {
-    const phone = this.data.phone.trim();
-    if (!phone) {
-      wx.showToast({ title: '请先输入手机号', icon: 'none' });
-      return;
-    }
-    if (!/^1\d{10}$/.test(phone)) {
-      wx.showToast({ title: '手机号格式不正确', icon: 'none' });
-      return;
+  goToPrivacy() {
+    wx.navigateTo({ url: '/pages/privacy/privacy' });
+  },
+
+  goToAgreement() {
+    wx.navigateTo({ url: '/pages/agreement/agreement' });
+  },
+
+
+  requestWechatProfile() {
+    return new Promise((resolve, reject) => {
+      if (!wx.getUserProfile) {
+        resolve({ unsupported: true, userInfo: {} });
+        return;
+      }
+
+      wx.getUserProfile({
+        desc: '用于账号登录',
+        lang: 'zh_CN',
+        success: (res) => {
+          let rawProfile = {};
+          try {
+            rawProfile = res.rawData ? JSON.parse(res.rawData) : {};
+          } catch (err) {
+            rawProfile = {};
+          }
+          resolve({ unsupported: false, userInfo: { ...rawProfile, ...(res.userInfo || {}) } });
+        },
+        fail: reject,
+      });
+    });
+  },
+
+  buildWechatProfilePatch(userInfo = {}, wxProfile = {}) {
+    const nickName = String(wxProfile.nickName || wxProfile.nickname || '').trim();
+    const avatarUrl = String(wxProfile.avatarUrl || wxProfile.avatar || '').trim();
+    const currentNickname = String(userInfo.nickname || '').trim();
+    const currentAvatar = String(userInfo.avatarUrl || '').trim();
+    const previousWechatNickname = String(userInfo.wechatNickname || '').trim();
+    const previousWechatAvatar = String(userInfo.wechatAvatarUrl || '').trim();
+    const patch = {};
+
+    if (nickName) {
+      patch.wechatNickname = nickName;
+      if (!currentNickname || currentNickname === previousWechatNickname || currentNickname === '微信用户' || currentNickname === '匿名用户') {
+        patch.nickname = nickName;
+      }
     }
 
-    wx.showLoading({ title: '验证中...' });
+    if (avatarUrl) {
+      patch.wechatAvatarUrl = avatarUrl;
+      if (!currentAvatar || currentAvatar === previousWechatAvatar) {
+        patch.avatarUrl = avatarUrl;
+      }
+    }
+
+    return patch;
+  },
+
+  confirmOpenidOnlyLogin() {
+    return new Promise((resolve) => {
+      wx.showModal({
+        title: '微信授权提示',
+        content: '当前微信版本未提供资料授权弹窗，将仅使用微信 OpenID 作为账号标识登录。是否继续？',
+        confirmText: '继续登录',
+        cancelText: '取消',
+        success: (res) => resolve(!!res.confirm),
+        fail: () => resolve(false),
+      });
+    });
+  },
+
+  async loginWithWechat() {
+    if (!this.data.loginAgreed) {
+      wx.showToast({ title: '请先阅读并同意登录条款', icon: 'none' });
+      return;
+    }
+    if (this.data.wechatLoginBusy) return;
+
+    this.setData({ wechatLoginBusy: true });
+
     try {
-      const result = await verifyMyWhitelist(phone);
+      const profileAuth = await this.requestWechatProfile();
+      if (profileAuth.unsupported) {
+        const confirmed = await this.confirmOpenidOnlyLogin();
+        if (!confirmed) {
+          this.setData({ wechatLoginBusy: false });
+          return;
+        }
+      }
+
+      wx.showLoading({ title: '登录中...' });
+      wx.removeStorageSync('account_logged_out');
+      const openid = await loginByWechat();
       wx.hideLoading();
-      if (result.success) {
-        wx.showToast({ title: '🎉 验证通过！现在可以看到全部数据了', icon: 'success' });
-        // 清除权限缓存，重新加载身份
-        wx.removeStorageSync('auth_status');
-        await this.loadAdminInfo();
+      this.setData({ wechatLoginBusy: false });
+
+      if (!openid) {
+        wx.showToast({ title: '微信登录失败，请重试', icon: 'none' });
+        return;
+      }
+
+      const userInfo = wx.getStorageSync('userInfo') || {};
+      const wxProfile = profileAuth.userInfo || {};
+      wx.setStorageSync('userInfo', {
+        ...userInfo,
+        openid,
+        loginMethod: 'wechat',
+        ...this.buildWechatProfilePatch(userInfo, wxProfile),
+      });
+      wx.removeStorageSync('auth_status');
+      this.setData({
+        loginMode: '',
+        loginMethod: 'wechat',
+        loginMethodText: '微信快捷登录',
+        loginReady: true,
+      });
+      await this.loadAdminInfo();
+      wx.showModal({
+        title: '微信登录成功',
+        content: this.data.isAuthorized
+          ? '你已拥有团队数据权限，可以正常使用。'
+          : '已完成微信授权登录。请完善资料后提交团队权限申请，管理员审批通过后即可使用。',
+        showCancel: false,
+      });
+    } catch (err) {
+      wx.hideLoading();
+      this.setData({ wechatLoginBusy: false });
+      const message = String((err && (err.errMsg || err.message)) || '');
+      if (message.indexOf('auth deny') !== -1 || message.indexOf('deny') !== -1 || message.indexOf('cancel') !== -1) {
+        wx.showModal({
+          title: '微信授权未完成',
+          content: '需要你同意微信授权后才能登录并提交团队权限申请。',
+          showCancel: false,
+        });
       } else {
         wx.showModal({
-          title: '未在白名单中',
-          content: result.message || '你的手机号尚未加入白名单，请联系管理员添加',
+          title: '微信登录失败',
+          content: message || '登录请求失败，请稍后重试。',
           showCancel: false,
-          confirmText: '知道了',
         });
+      }
+    }
+  },
+
+  buildApplicantProfile() {
+    const userInfo = wx.getStorageSync('userInfo') || {};
+    const province = userInfo.province || userInfo.region || '';
+    const city = userInfo.city || '';
+    const district = userInfo.district || '';
+    const region = [province, city, district].filter(Boolean).join('');
+    const position = userInfo.position || userInfo.jobTitle || userInfo.roleName || '';
+    const realName = userInfo.realName || userInfo.trueName || '';
+    const personalTag = [region, position, realName].filter(Boolean).join('');
+    return {
+      userInfo,
+      nickname: userInfo.nickname || userInfo.wechatNickname || '',
+      realName,
+      position,
+      province,
+      city,
+      district,
+      region,
+      personalTag,
+    };
+  },
+
+  buildApplicationReason(reason) {
+    const profile = this.buildApplicantProfile();
+    const tagText = profile.personalTag || '未填写个人标签';
+    const reasonText = reason || '业务需要';
+    return `${tagText}因为${reasonText}申请开通授权`;
+  },
+
+  updateApplicationPreview() {
+    const reason = (this.data.applyReason || '').trim();
+    this.setData({ applicationPreview: this.buildApplicationReason(reason) });
+  },
+
+  onApplyReasonInput(e) {
+    const applyReason = e.detail.value;
+    this.setData({
+      applyReason,
+      applicationPreview: this.buildApplicationReason(String(applyReason || '').trim()),
+    });
+  },
+
+  goToMyProfile() {
+    wx.switchTab({ url: '/pages/my/my' });
+  },
+
+  goToWhitelistApplications() {
+    if (!this.data.isAdmin) {
+      wx.showToast({ title: '无权限查看授权申请', icon: 'none' });
+      return;
+    }
+    wx.navigateTo({ url: '/pages/whitelist-applications/whitelist-applications' });
+  },
+
+  goToHealthCertReviews() {
+    if (!this.data.isAdmin) {
+      wx.showToast({ title: '无权限查看健康证审核', icon: 'none' });
+      return;
+    }
+    wx.navigateTo({ url: '/pages/health-cert-reviews/health-cert-reviews' });
+  },
+
+  async submitWhitelistApplication() {
+    if (!this.data.loginReady) {
+      wx.showToast({ title: '请先登录后再申请', icon: 'none' });
+      return;
+    }
+
+    const phone = this.data.phone.trim();
+    const reason = this.data.applyReason.trim();
+    const profile = this.buildApplicantProfile();
+
+    if (phone && !/^1\d{10}$/.test(phone)) {
+      wx.showToast({ title: '手机号格式不正确', icon: 'none' });
+      return;
+    }
+    if (!profile.position || !profile.region || !profile.realName) {
+      wx.showModal({
+        title: '请先完善资料',
+        content: '申请授权需要先在“我的”页面填写区域、职位和真实姓名。',
+        confirmText: '去完善',
+        success: (res) => {
+          if (res.confirm) this.goToMyProfile();
+        },
+      });
+      return;
+    }
+    if (!reason) {
+      wx.showToast({ title: '请填写申请原因', icon: 'none' });
+      return;
+    }
+
+    const applicationReason = this.buildApplicationReason(reason);
+    wx.showLoading({ title: '提交中...' });
+    try {
+      const result = await applyWhitelist({
+        phone,
+        reason,
+        applicationReason,
+        loginMethod: 'wechat',
+        nickname: profile.nickname,
+        realName: profile.realName,
+        position: profile.position,
+        region: profile.region,
+        province: profile.province,
+        city: profile.city,
+        district: profile.district,
+      });
+      wx.hideLoading();
+      if (result.success) {
+        const userInfo = wx.getStorageSync('userInfo') || {};
+        const applicationMap = wx.getStorageSync('whitelist_application_submitted') || {};
+        if (userInfo.openid) {
+          applicationMap[userInfo.openid] = true;
+          wx.setStorageSync('whitelist_application_submitted', applicationMap);
+        }
+        wx.showModal({
+          title: result.authorized ? '已开通权限' : '申请已提交',
+          content: result.authorized ? result.message : applicationReason,
+          showCancel: false,
+        });
+        this.setData({ applyReason: '' });
+        this.updateApplicationPreview();
+        await this.loadAdminInfo();
+      } else {
+        wx.showToast({ title: result.message || '提交失败', icon: 'none' });
       }
     } catch (err) {
       wx.hideLoading();
-      wx.showToast({ title: '网络错误', icon: 'none' });
+      wx.showToast({ title: '提交失败', icon: 'none' });
     }
   },
 
-  // ============================================================
-  // 复制 OPENID
-  // ============================================================
   copyOpenid() {
     wx.setClipboardData({
       data: this.data.myOpenid,
@@ -196,24 +499,23 @@ Page({
     });
   },
 
-  // ============================================================
-  // 显示添加管理员输入框
-  // ============================================================
   toggleAddAdmin() {
+    if (!this.data.isAdmin) {
+      wx.showToast({ title: '无权限', icon: 'none' });
+      return;
+    }
     this.setData({ showAddAdmin: !this.data.showAddAdmin, addOpenid: '' });
   },
 
-  // ============================================================
-  // 输入要添加的 OPENID
-  // ============================================================
   onAddOpenidInput(e) {
     this.setData({ addOpenid: e.detail.value });
   },
 
-  // ============================================================
-  // 确认添加管理员
-  // ============================================================
   async confirmAddAdmin() {
+    if (!this.data.isAdmin) {
+      wx.showToast({ title: '无权限', icon: 'none' });
+      return;
+    }
     const openid = this.data.addOpenid.trim();
     if (!openid) {
       wx.showToast({ title: '请输入 OPENID', icon: 'none' });
@@ -239,51 +541,49 @@ Page({
     }
   },
 
-  // ============================================================
-  // 移除管理员
-  // ============================================================
   async removeAdmin(e) {
+    if (!this.data.isAdmin) {
+      wx.showToast({ title: '无权限', icon: 'none' });
+      return;
+    }
     const openid = e.currentTarget.dataset.openid;
+    const role = e.currentTarget.dataset.role || '';
+    const isViewer = role === 'viewer';
     if (openid === this.data.myOpenid) {
-      wx.showModal({
-        title: '提示',
-        content: '不能移除自己',
-        showCancel: false,
-      });
+      wx.showModal({ title: '提示', content: '不能移除自己', showCancel: false });
       return;
     }
     wx.showModal({
-      title: '确认移除',
-      content: '确定要移除该管理员吗？',
+      title: isViewer ? '确认撤销授权' : '确认移除',
+      content: isViewer ? '确定要撤销该微信账号的数据访问权限吗？' : '确定要移除该管理员吗？',
       success: async (res) => {
-        if (res.confirm) {
-          wx.showLoading({ title: '移除中...' });
-          try {
-            const result = await wx.cloud.callFunction({
-              name: 'channel',
-              data: { action: 'authRemoveUser', data: { openid } },
-            });
-            wx.hideLoading();
-            if (result.result && result.result.success) {
-              wx.showToast({ title: '已移除', icon: 'success' });
-              this.loadAdminInfo();
-            } else {
-              wx.showToast({ title: result.result.message || '移除失败', icon: 'none' });
-            }
-          } catch (err) {
-            wx.hideLoading();
-            wx.showToast({ title: '移除失败', icon: 'none' });
+        if (!res.confirm) return;
+        wx.showLoading({ title: isViewer ? '撤销中...' : '移除中...' });
+        try {
+          const result = await wx.cloud.callFunction({
+            name: 'channel',
+            data: { action: 'authRemoveUser', data: { openid } },
+          });
+          wx.hideLoading();
+          if (result.result && result.result.success) {
+            wx.showToast({ title: isViewer ? '已撤销' : '已移除', icon: 'success' });
+            this.loadAdminInfo();
+          } else {
+            wx.showToast({ title: result.result.message || (isViewer ? '撤销失败' : '移除失败'), icon: 'none' });
           }
+        } catch (err) {
+          wx.hideLoading();
+          wx.showToast({ title: isViewer ? '撤销失败' : '移除失败', icon: 'none' });
         }
       },
     });
   },
 
-  // ============================================================
-  // 白名单管理
-  // ============================================================
-
   toggleAddWhitelist() {
+    if (!this.data.isAdmin) {
+      wx.showToast({ title: '无权限', icon: 'none' });
+      return;
+    }
     this.setData({ showAddWhitelist: !this.data.showAddWhitelist, whitelistBatchText: '' });
   },
 
@@ -291,14 +591,17 @@ Page({
     this.setData({ whitelistBatchText: e.detail.value });
   },
 
-  // 批量添加白名单（一行一个手机号，或逗号/空格分隔）
   async confirmAddWhitelist() {
+    if (!this.data.isAdmin) {
+      wx.showToast({ title: '无权限', icon: 'none' });
+      return;
+    }
     const text = this.data.whitelistBatchText.trim();
     if (!text) {
       wx.showToast({ title: '请输入手机号', icon: 'none' });
       return;
     }
-    // 支持换行、逗号、空格分隔
+
     const phones = text.split(/[\n,，、\s]+/).map(s => s.trim()).filter(Boolean);
     if (phones.length === 0) {
       wx.showToast({ title: '未识别到有效手机号', icon: 'none' });
@@ -319,7 +622,6 @@ Page({
             title: `成功添加 ${res.result.added} 个`,
             content: `以下手机号添加失败：\n${errors.join('\n')}`,
             showCancel: false,
-            confirmText: '知道了',
           });
         } else {
           wx.showToast({ title: `成功添加 ${res.result.added} 个`, icon: 'success' });
@@ -336,29 +638,32 @@ Page({
   },
 
   async removeWhitelist(e) {
+    if (!this.data.isAdmin) {
+      wx.showToast({ title: '无权限', icon: 'none' });
+      return;
+    }
     const phone = e.currentTarget.dataset.phone;
     wx.showModal({
       title: '确认移除',
-      content: `确定要将 ${phone} 移出白名单吗？`,
+      content: `确定要将 ${phone} 移出授权名单吗？`,
       success: async (r) => {
-        if (r.confirm) {
-          wx.showLoading({ title: '移除中...' });
-          try {
-            const res = await wx.cloud.callFunction({
-              name: 'channel',
-              data: { action: 'whitelistRemove', data: { phone } },
-            });
-            wx.hideLoading();
-            if (res.result && res.result.success) {
-              wx.showToast({ title: '已移除', icon: 'success' });
-              this.loadAdminInfo();
-            } else {
-              wx.showToast({ title: res.result.message || '移除失败', icon: 'none' });
-            }
-          } catch (err) {
-            wx.hideLoading();
-            wx.showToast({ title: '移除失败', icon: 'none' });
+        if (!r.confirm) return;
+        wx.showLoading({ title: '移除中...' });
+        try {
+          const res = await wx.cloud.callFunction({
+            name: 'channel',
+            data: { action: 'whitelistRemove', data: { phone } },
+          });
+          wx.hideLoading();
+          if (res.result && res.result.success) {
+            wx.showToast({ title: '已移除', icon: 'success' });
+            this.loadAdminInfo();
+          } else {
+            wx.showToast({ title: res.result.message || '移除失败', icon: 'none' });
           }
+        } catch (err) {
+          wx.hideLoading();
+          wx.showToast({ title: '移除失败', icon: 'none' });
         }
       },
     });

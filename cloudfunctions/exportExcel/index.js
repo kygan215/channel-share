@@ -20,13 +20,8 @@ exports.main = async (event, context) => {
     // ---- 权限校验 ----
     const wxContext = cloud.getWXContext();
     const openid = wxContext.OPENID;
-
-    // 自动注册第一个管理员（如尚未注册）
-    const countRes = await db.collection('users').where({ role: 'admin' }).count();
-    if (countRes.total === 0) {
-      await db.collection('users').add({
-        data: { openid, role: 'admin', createdAt: Date.now() },
-      });
+    if (!openid) {
+      return { success: false, message: '无法识别当前用户身份' };
     }
 
     const userRes = await db.collection('users').where({ openid }).get();
@@ -83,7 +78,7 @@ exports.main = async (event, context) => {
     const excelData = [
       ['序号', '姓名', '年龄', '省份', '城市', '区/镇', '乡/县/镇/街道', '电话', '微信号',
        '卖场经验', '底薪(元/天)', '备注', '内部标注', '聘用状态', '记录人', '记录人职位',
-       '健康证', '评论数'],
+       '健康证', '备注数'],
     ];
 
     // 遍历每条记录转为行
@@ -93,8 +88,8 @@ exports.main = async (event, context) => {
         : '未上传';
       const hireStatus = item.hired ? '在岗'
         : ((item.hireHistory || []).length > 0 ? '有记录' : '空闲');
-      const internalTag = item.blacklisted ? '⚫黑名单'
-        : (item.quality ? '⭐优质' : '');
+      const internalTag = item.blacklisted ? '风险标记'
+        : (item.quality ? '优质' : '');
 
       excelData.push([
         item.sn || item.serialNo || '',

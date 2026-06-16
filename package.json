@@ -1,3 +1,8 @@
 {
+  "scripts": {
+    "audit": "node scripts/audit-miniapp.js",
+    "audit:approval": "node scripts/audit-wechat-approval-mode.js",
+    "audit:strict": "node scripts/audit-miniapp.js --strict"
+  },
   "dependencies": {}
 }

@@ -4,34 +4,45 @@
 
 const db = wx.cloud.database();
 
-// 获取所有促销员记录（支持分页 + 60秒本地缓存）
-async function getAllChannels(options = {}) {
-  const page = options.page || 1;
-  const pageSize = options.pageSize || 500;
+async function getChannelsPage(options = {}) {
+  if (wx.getStorageSync('account_logged_out')) return [];
 
-  // 首页全量数据走缓存（60秒有效）
-  if (page === 1 && pageSize === 500) {
-    const cached = wx.getStorageSync('channels_cache');
-    if (cached && cached.data && cached.timestamp) {
-      const age = Date.now() - cached.timestamp;
-      if (age < 60000) {
-        return cached.data;
-      }
-    }
-  }
+  const page = options.page || 1;
+  const pageSize = options.pageSize || 50;
 
   try {
     const res = await wx.cloud.callFunction({
       name: 'channel',
-      data: { action: 'list', data: { page, pageSize } },
+      data: { action: 'list', data: { ...options, page, pageSize } },
     });
     if (res.result && res.result.success) {
-      const data = res.result.data || [];
-      // 首页全量结果写入缓存
-      if (page === 1 && pageSize === 500) {
-        wx.setStorageSync('channels_cache', { data, timestamp: Date.now() });
-      }
-      return data;
+      return {
+        data: res.result.data || [],
+        total: res.result.total || 0,
+        page: res.result.page || page,
+        pageSize: res.result.pageSize || pageSize,
+        hasMore: !!res.result.hasMore,
+      };
+    }
+    return { data: [], total: 0, page, pageSize, hasMore: false };
+  } catch (err) {
+    console.error('getChannelsPage error:', err);
+    wx.showToast({ title: '网络异常，请检查网络', icon: 'none' });
+    return { data: [], total: 0, page, pageSize, hasMore: false };
+  }
+}
+
+// 获取所有促销员记录，仅用于导出等明确需要全量数据的场景
+async function getAllChannels(options = {}) {
+  if (wx.getStorageSync('account_logged_out')) return [];
+
+  try {
+    const res = await wx.cloud.callFunction({
+      name: 'channel',
+      data: { action: 'listAll', data: options },
+    });
+    if (res.result && res.result.success) {
+      return res.result.data || [];
     }
     return [];
   } catch (err) {
@@ -43,6 +54,10 @@ async function getAllChannels(options = {}) {
 
 // 检查当前用户权限
 async function checkAuth() {
+  if (wx.getStorageSync('account_logged_out')) {
+    return { success: true, isAdmin: false, isViewer: false, registered: false, role: null, openid: '' };
+  }
+
   try {
     const res = await wx.cloud.callFunction({
       name: 'channel',
@@ -55,11 +70,16 @@ async function checkAuth() {
 }
 
 // 验证手机号白名单
-async function checkWhitelist(phone) {
+function buildWhitelistData(input) {
+  if (typeof input === 'string') return { phone: input };
+  return input || {};
+}
+
+async function checkWhitelist(input) {
   try {
     const res = await wx.cloud.callFunction({
       name: 'channel',
-      data: { action: 'whitelistCheck', data: { phone } },
+      data: { action: 'whitelistCheck', data: buildWhitelistData(input) },
     });
     return res.result || { success: false, message: '验证失败' };
   } catch (err) {
@@ -80,6 +100,7 @@ function getSettings() {
 }
 
 module.exports = {
+  getChannelsPage,
   getAllChannels,
   checkAuth,
   checkWhitelist,

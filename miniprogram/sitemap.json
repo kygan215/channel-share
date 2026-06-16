@@ -1,7 +1,41 @@
 {
-  "desc": "关于本文件的更多信息，请参考文档 https://developers.weixin.qq.com/miniprogram/dev/framework/sitemap.html",
-  "rules": [{
-    "action": "allow",
-    "page": "*"
-  }]
+  "desc": "排除人员数据相关页面，公开入口和合规说明页面保留搜索入口。",
+  "rules": [
+    {
+      "action": "disallow",
+      "page": "pages/add/add"
+    },
+    {
+      "action": "disallow",
+      "page": "pages/query/query"
+    },
+    {
+      "action": "disallow",
+      "page": "pages/query-results/query-results"
+    },
+    {
+      "action": "disallow",
+      "page": "pages/import/import"
+    },
+    {
+      "action": "disallow",
+      "page": "pages/manage/manage"
+    },
+    {
+      "action": "disallow",
+      "page": "pages/settings/settings"
+    },
+    {
+      "action": "disallow",
+      "page": "pages/health-cert-reviews/health-cert-reviews"
+    },
+    {
+      "action": "disallow",
+      "page": "pages/whitelist-applications/whitelist-applications"
+    },
+    {
+      "action": "disallow",
+      "page": "pages/my/my"
+    }
+  ]
 }

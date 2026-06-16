@@ -1,10 +1,10 @@
 <view class="page">
 
-  <!-- ==================== 个人模式提示条 ==================== -->
+  <!-- ==================== 未授权提示条 ==================== -->
   <view wx:if="{{showOwnScopeHint}}" class="scope-hint">
     <text class="scope-hint-icon">👤</text>
-    <text class="scope-hint-text">当前仅显示你添加的记录 · </text>
-    <text class="scope-hint-link" bindtap="goToSettings">联系管理员解锁全部数据 →</text>
+    <text class="scope-hint-text">个人数据模式：仅显示和管理你自己添加的数据 · </text>
+    <text class="scope-hint-link" bindtap="goToSettings">申请团队权限 →</text>
   </view>
 
   <!-- ==================== 顶部品牌工具栏 ==================== -->
@@ -30,14 +30,14 @@
         <text class="btn-icon">＋</text>
         <text>新增</text>
       </button>
-      <button wx:if="{{canDelete}}" class="btn-batch {{batchMode ? 'active' : ''}}" bindtap="toggleBatchMode">
+      <button wx:if="{{canBatchDelete}}" class="btn-batch {{batchMode ? 'active' : ''}}" bindtap="toggleBatchMode">
         <text>{{batchMode ? '取消' : '批量'}}</text>
       </button>
     </view>
   </view>
 
   <!-- ==================== 批量操作栏 ==================== -->
-  <view wx:if="{{batchMode}}" class="batch-bar slide-up">
+  <view wx:if="{{batchMode && canBatchDelete}}" class="batch-bar slide-up">
     <button class="batch-select-all" bindtap="selectAll">全选/取消</button>
     <text class="batch-count">已选 {{selectedCount}} 条</text>
     <button class="batch-delete-btn" bindtap="batchDelete">🗑 批量删除</button>
@@ -57,7 +57,7 @@
   </view>
 
   <!-- ==================== 列表内容（含筛选区，整体滚动） ==================== -->
-  <scroll-view wx:else scroll-y class="list-scroll" refresher-enabled refresher-triggered="{{refreshing}}" bindrefresherrefresh="onPullDownRefresh" scroll-into-view="{{scrollToView}}" scroll-with-animation="{{true}}" bindscroll="onScroll">
+  <scroll-view wx:else scroll-y class="list-scroll" refresher-enabled refresher-triggered="{{refreshing}}" bindrefresherrefresh="onPullDownRefresh" scroll-into-view="{{scrollToView}}" scroll-with-animation="{{true}}" bindscroll="onScroll" lower-threshold="120" bindscrolltolower="loadMoreData">
 
     <!-- ===== 筛选与排序栏 ===== -->
     <view id="filter-top-anchor"></view>
@@ -260,7 +260,7 @@
         <!-- ===== 卡片头部：姓名 + 状态 + 城市 ===== -->
         <view class="card-header">
           <view class="card-title-row">
-            <view wx:if="{{batchMode}}" class="card-checkbox {{selectedIds[sub.id] ? 'checked' : ''}}" data-id="{{sub.id}}" bindtap="toggleSelect">
+            <view wx:if="{{batchMode && canBatchDelete}}" class="card-checkbox {{selectedIds[sub.id] ? 'checked' : ''}}" data-id="{{sub.id}}" bindtap="toggleSelect">
               <text wx:if="{{selectedIds[sub.id]}}">✅</text>
               <text wx:else>○</text>
             </view>
@@ -268,7 +268,7 @@
             <view class="card-name-col">
               <text class="card-name">{{sub.name || '未命名'}}</text>
               <view class="card-subtitle-row">
-                <text wx:if="{{sub.blacklisted}}" class="card-badge badge-black">⚫ 黑名单</text>
+                <text wx:if="{{sub.blacklisted}}" class="card-badge badge-black">⚫ 风险标记</text>
                 <text wx:elif="{{sub.quality}}" class="card-badge badge-quality">⭐ 优质</text>
                 <text wx:if="{{sub.hired}}" class="card-badge badge-active">✅ 合作中</text>
                 <text wx:if="{{sub.hired && sub.hireEndDate}}" class="card-badge badge-expire">⏰ 至 {{sub.hireEndDate}}</text>
@@ -316,11 +316,11 @@
             <text class="hire-period-text">📅 聘用期：{{sub.hireStartDate}} ~ {{sub.hireEndDate}}</text>
           </view>
 
-          <view wx:if="{{sub.recorderNickname}}" class="recorder-info">
-            <text class="recorder-text">👤 由 {{sub.recorderNickname}}{{sub.recorderPosition ? ' · ' + sub.recorderPosition : ''}} 添加</text>
+          <view wx:if="{{sub._recorderIdentity}}" class="recorder-info">
+            <text class="recorder-text">👤 由 {{sub._recorderIdentity}} 添加</text>
           </view>
           <view wx:if="{{sub.remark}}" class="remark-info">
-            <text class="remark-text">📝 备注：{{sub.remark}}</text>
+            <text class="remark-text">📝 {{sub._remarkLabel}}：{{sub.remark}}</text>
           </view>
 
           <!-- ===== KA 系统经验 ===== -->
@@ -347,29 +347,43 @@
             <view wx:if="{{sub.healthCert && sub.healthCert.status === 'rejected' && sub.healthCert.rejectReason}}" class="healthcert-reject-reason">
               原因：{{sub.healthCert.rejectReason}}
             </view>
+            <view wx:if="{{sub.healthCert && sub.healthCert.fileId}}" class="healthcert-file">
+              <text class="healthcert-file-name">{{sub._healthCertFileName || '健康证材料'}}</text>
+              <text wx:if="{{sub._healthCertFileSizeText}}" class="healthcert-file-size">{{sub._healthCertFileSizeText}}</text>
+            </view>
             <view class="healthcert-actions">
-              <button class="healthcert-btn btn-upload" data-id="{{sub.id}}" bindtap="uploadHealthCert">📤 上传</button>
-              <button wx:if="{{sub.healthCert && sub.healthCert.fileId}}" class="healthcert-btn btn-view" data-fileid="{{sub.healthCert.fileId}}" bindtap="viewHealthCert">👁️ 查看</button>
-              <button wx:if="{{sub.healthCert && sub.healthCert.status === 'pending' && canReview}}" class="healthcert-btn btn-review" data-id="{{sub.id}}" bindtap="openReview">✅ 审核</button>
+              <button class="healthcert-btn btn-upload" data-id="{{sub.id}}" bindtap="uploadHealthCert">上传/替换</button>
+              <button
+                wx:if="{{sub.healthCert && sub.healthCert.fileId}}"
+                class="healthcert-btn btn-view"
+                data-fileid="{{sub.healthCert.fileId}}"
+                data-filename="{{sub._healthCertFileName}}"
+                data-fileext="{{sub._healthCertFileExt}}"
+                data-isimage="{{sub._healthCertIsImage}}"
+                bindtap="viewHealthCert"
+              >{{sub._healthCertIsImage ? '查看图片' : '打开文件'}}</button>
+              <button wx:if="{{sub.healthCert && sub.healthCert.status === 'pending' && canReview}}" class="healthcert-btn btn-review" data-id="{{sub.id}}" bindtap="openReview">审核</button>
+              <button wx:if="{{sub.healthCert && sub.healthCert.fileId}}" class="healthcert-btn btn-delete" data-id="{{sub.id}}" bindtap="deleteHealthCert">删除</button>
             </view>
           </view>
         </view>
 
-        <!-- ===== 评论操作栏 ===== -->
-        <view class="card-actions" wx:if="{{canPromoter}}">
+        <!-- ===== 协作备注操作栏 ===== -->
+        <view class="card-actions" wx:if="{{canComment || canPromoter}}">
           <button
+            wx:if="{{canComment}}"
             class="action-btn btn-comment-toggle {{commentExpanded[sub.id] ? 'active' : ''}}"
             data-id="{{sub.id}}"
             bindtap="toggleCommentInput"
-          >💬 评论{{sub.comments.length ? ' (' + sub.comments.length + ')' : ''}}</button>
+          >💬 备注{{sub.comments.length ? ' (' + sub.comments.length + ')' : ''}}</button>
           <button
-            wx:if="{{!sub.hired}}"
+            wx:if="{{canPromoter && !sub.hired}}"
             class="action-btn btn-hire"
             data-id="{{sub.id}}"
             bindtap="openHireModal"
           >✅ 聘用</button>
           <button
-            wx:if="{{sub.hired}}"
+            wx:if="{{canPromoter && sub.hired}}"
             class="action-btn btn-unhire"
             data-id="{{sub.id}}"
             bindtap="openUnhireModal"
@@ -388,7 +402,7 @@
           </button>
         </view>
 
-        <!-- ===== 评论区域 ===== -->
+        <!-- ===== 协作备注区域 ===== -->
         <view wx:if="{{sub.comments.length > 0}}" class="comments-section">
           <view wx:for="{{sub.comments}}" wx:for-item="c" wx:key="id" class="comment-item">
             <view class="comment-avatar">{{c._avatarChar}}</view>
@@ -409,7 +423,7 @@
           </view>
         </view>
 
-        <!-- ===== 评论输入（可折叠） ===== -->
+        <!-- ===== 协作备注输入（可折叠） ===== -->
         <view wx:if="{{commentExpanded[sub.id]}}" class="comment-input-area">
           <view class="quick-tags">
             <view
@@ -424,7 +438,7 @@
           <view class="comment-input-row">
             <input
               class="comment-input"
-              placeholder="写下对 {{sub.name}} 的评价..."
+              placeholder="填写内部协作备注..."
               value="{{commentTexts[sub.id] || ''}}"
               data-id="{{sub.id}}"
               bindinput="onCommentInput"
@@ -435,6 +449,12 @@
         </view>
 
       </view>
+    </view>
+
+    <view wx:if="{{groupedData.length > 0}}" class="load-more">
+      <text wx:if="{{loadingMore}}">加载中...</text>
+      <text wx:elif="{{hasMore}}">上拉加载更多</text>
+      <text wx:else>已加载全部 {{resultCount}} 条</text>
     </view>
 
     <!-- ===== 空状态 ===== -->
@@ -507,12 +527,12 @@
   <view wx:if="{{unhireModal}}" class="unhire-overlay">
     <view class="review-modal">
       <view class="review-header">
-        <text class="review-title">解聘评价</text>
+        <text class="review-title">解聘备注</text>
         <text class="review-close" bindtap="closeUnhireModal">✕</text>
       </view>
       <view class="review-body">
         <view class="review-name">{{unhireRecord ? unhireRecord.name : ''}}</view>
-        <text class="unhire-desc">请填写解聘评价（必填）：</text>
+        <text class="unhire-desc">请填写解聘原因或内部备注（必填）：</text>
         <textarea class="unhire-textarea" placeholder="解聘原因、工作表现等" value="{{unhireComment}}" bindinput="onUnhireCommentInput" auto-height maxlength="-1" />
         <view class="review-actions">
           <button class="review-btn btn-approve" bindtap="confirmUnhire">确认解聘</button>
@@ -533,11 +553,36 @@
       <view wx:if="{{reviewRecord}}" class="review-body">
         <view class="review-name">{{reviewRecord.name}}</view>
 
-        <image class="review-image" src="{{reviewCertUrl}}" mode="widthFix" bindtap="viewHealthCert" data-fileid="{{reviewCertUrl}}" />
+        <image
+          wx:if="{{reviewRecord._healthCertIsImage}}"
+          class="review-image"
+          src="{{reviewCertUrl}}"
+          mode="widthFix"
+          bindtap="viewHealthCert"
+          data-fileid="{{reviewCertUrl}}"
+          data-filename="{{reviewRecord._healthCertFileName}}"
+          data-fileext="{{reviewRecord._healthCertFileExt}}"
+          data-isimage="{{reviewRecord._healthCertIsImage}}"
+        />
+        <view
+          wx:else
+          class="review-file"
+          bindtap="viewHealthCert"
+          data-fileid="{{reviewCertUrl}}"
+          data-filename="{{reviewRecord._healthCertFileName}}"
+          data-fileext="{{reviewRecord._healthCertFileExt}}"
+          data-isimage="{{reviewRecord._healthCertIsImage}}"
+        >
+          <text class="review-file-ext">{{reviewRecord._healthCertFileExt || 'FILE'}}</text>
+          <view class="review-file-main">
+            <text class="review-file-name">{{reviewRecord._healthCertFileName || '健康证材料'}}</text>
+            <text class="review-file-desc">{{reviewRecord._healthCertFileSizeText || '点击打开文件'}}</text>
+          </view>
+        </view>
 
         <view class="review-actions">
-          <button class="review-btn btn-approve" bindtap="approveHealthCert">✅ 通过</button>
-          <button class="review-btn btn-reject" bindtap="rejectHealthCert">❌ 驳回</button>
+          <button class="review-btn btn-approve" bindtap="approveHealthCert">通过</button>
+          <button class="review-btn btn-reject" bindtap="rejectHealthCert">驳回</button>
         </view>
 
         <view class="review-reject-row">

@@ -3,6 +3,20 @@
 // 功能：选择 CSV 文件、解析、预览、确认导入（追加/覆盖）
 // ============================================================
 
+const { checkAuth, hasAppDataAccess, requireActiveSession } = require('../../utils/channel-service');
+
+function buildRecorderMeta() {
+  const userInfo = wx.getStorageSync('userInfo') || {};
+  return {
+    realName: userInfo.realName || userInfo.name || '',
+    nickname: userInfo.nickname || userInfo.wechatNickname || '',
+    position: userInfo.position || '',
+    province: userInfo.province || userInfo.region || '',
+    city: userInfo.city || '',
+    district: userInfo.district || '',
+  };
+}
+
 Page({
   data: {
     step: 'select',
@@ -11,13 +25,67 @@ Page({
     fieldMap: {},
     importMode: 'append',
     downloadingTemplate: false,
+    isAdmin: false,
+    scopeText: '我的数据',
     summary: { total: 0, success: 0, fail: 0 },
   },
 
-  // ============================================================
-  // 选择 CSV 文件
-  // ============================================================
-  chooseFile() {
+  async onShow() {
+    if (!requireActiveSession('请先登录后再导入')) {
+      setTimeout(() => wx.navigateBack(), 800);
+      return;
+    }
+
+    const auth = await checkAuth();
+    if (!auth || !hasAppDataAccess(auth)) {
+      wx.showToast({ title: '请先登录并申请授权', icon: 'none' });
+      setTimeout(() => wx.navigateBack(), 800);
+      return;
+    }
+
+    this.setData({
+      isAdmin: !!auth.isAdmin,
+      scopeText: auth.isAdmin ? '团队数据' : '我的数据',
+    });
+  },
+
+  async requireImportAccess(actionText) {
+    if (!requireActiveSession(actionText || '请先登录后再导入')) return false;
+    const auth = await checkAuth();
+    if (auth && hasAppDataAccess(auth)) {
+      this.setData({
+        isAdmin: !!auth.isAdmin,
+        scopeText: auth.isAdmin ? '团队数据' : '我的数据',
+      });
+      return true;
+    }
+    wx.showToast({ title: '请先登录并申请授权', icon: 'none' });
+    return false;
+  },
+
+  async requireAdmin() {
+    if (await this.requireImportAccess('请先登录后再导入')) return true;
+    return false;
+  },
+
+  async requireAdminTemplate() {
+    if (await this.requireImportAccess('请先登录后再下载模板')) return true;
+    return false;
+  },
+
+  async requireAdminParse() {
+    if (await this.requireImportAccess('请先登录后再解析文件')) return true;
+    return false;
+  },
+
+  async requireAdminImport() {
+    if (await this.requireImportAccess('请先登录后再导入')) return true;
+    return false;
+  },
+
+  async chooseFile() {
+    if (!(await this.requireAdmin())) return;
+
     wx.chooseMessageFile({
       count: 1,
       type: 'file',
@@ -40,6 +108,7 @@ Page({
   },
 
   async downloadTemplate() {
+    if (!(await this.requireAdminTemplate())) return;
     if (this.data.downloadingTemplate) return;
     this.setData({ downloadingTemplate: true });
     wx.showLoading({ title: '生成模板中...' });
@@ -83,9 +152,14 @@ Page({
   },
 
   // ============================================================
+  // 选择 CSV 文件
+  // ============================================================
+
+  // ============================================================
   // 解析 CSV
   // ============================================================
-  parseCSV(filePath) {
+  async parseCSV(filePath) {
+    if (!(await this.requireAdminParse())) return;
     wx.showLoading({ title: '解析中...' });
 
     try {
@@ -231,6 +305,8 @@ Page({
   // 解析 XLSX 文件（发送到云函数解析）
   // ============================================================
   async parseXLSX(filePath) {
+    if (!(await this.requireAdminParse())) return;
+
     wx.showLoading({ title: '解析中...' });
 
     try {
@@ -282,6 +358,8 @@ Page({
   // 确认导入
   // ============================================================
   async confirmImport() {
+    if (!(await this.requireAdminImport())) return;
+
     const { previewData, importMode } = this.data;
     if (previewData.length === 0) {
       wx.showToast({ title: '没有可导入的数据', icon: 'none' });
@@ -296,13 +374,14 @@ Page({
         name: 'channel',
         data: {
           action: 'batchAdd',
-          data: { records: previewData, mode: importMode },
+          data: { records: previewData, mode: importMode, recorder: buildRecorderMeta() },
         },
       });
 
       wx.hideLoading();
 
       if (result.success) {
+        wx.removeStorageSync('channels_cache');
         this.setData({
           step: 'done',
           'summary.success': result.count,

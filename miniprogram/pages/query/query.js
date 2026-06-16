@@ -4,7 +4,13 @@
 // ============================================================
 
 const { getProvinces, getCities, getDistricts } = require('../../utils/regions');
-const { getUserId, getAllChannels, getSettings } = require('../../utils/channel-service');
+const {
+  getUserId,
+  getSettings,
+  getFilterOptions,
+  checkAuth,
+  hasAppDataAccess,
+} = require('../../utils/channel-service');
 
 Page({
   data: {
@@ -24,9 +30,23 @@ Page({
     districtFilterSearchText: '',
     sortIndex: 0,
     sortOptions: ['序号升序', '序号降序', '省份A-Z', '省份Z-A'],
-    tagOptions: ['全部', '⚫ 黑名单', '⭐ 优质临促'],
+    tagOptions: ['全部', '⚫ 风险标记', '⭐ 优质临促'],
     selectedTag: '',
     selectedStreet: '',
+    hiredOptions: ['全部', '在岗', '空闲'],
+    selectedHiredStatus: '',
+    healthCertOptions: [
+      { label: '全部', value: '' },
+      { label: '已认证', value: 'approved' },
+      { label: '待审核', value: 'pending' },
+      { label: '未上传', value: 'none' },
+      { label: '未通过', value: 'rejected' },
+    ],
+    selectedHealthCertStatus: '',
+    selectedAgeMin: '',
+    selectedAgeMax: '',
+    allKaTags: [],
+    selectedKaTags: [],
 
     // 权限
     canAdd: true,
@@ -37,9 +57,17 @@ Page({
   },
 
   async onShow() {
+    const auth = await checkAuth();
+    if (!(auth && hasAppDataAccess(auth))) {
+      wx.showToast({ title: '请先登录并申请授权', icon: 'none' });
+      setTimeout(() => wx.navigateTo({ url: '/pages/settings/settings' }), 800);
+      return;
+    }
+
     const settings = getSettings();
     this.setData({ canAdd: settings.canAdd });
     this.initFilters();
+    this.refreshFilterOptions();
   },
 
   async initFilters() {
@@ -48,6 +76,12 @@ Page({
       provinces,
       displayProvinces: provinces,
     });
+  },
+
+  async refreshFilterOptions() {
+    await getUserId();
+    const result = await getFilterOptions();
+    this.setData({ allKaTags: result.kaTags || [] });
   },
 
   // ==================== 搜索 ====================
@@ -132,10 +166,40 @@ Page({
     this.setData({ selectedStreet: e.detail.value });
   },
 
+  onAgeMinInput(e) {
+    this.setData({ selectedAgeMin: String(e.detail.value || '').replace(/[^\d]/g, '') });
+  },
+
+  onAgeMaxInput(e) {
+    this.setData({ selectedAgeMax: String(e.detail.value || '').replace(/[^\d]/g, '') });
+  },
+
   onTagSelect(e) {
     const idx = Number(e.currentTarget.dataset.index);
     const map = ['', 'blacklist', 'quality'];
     this.setData({ selectedTag: map[idx] || '' });
+  },
+
+  onHiredStatusSelect(e) {
+    const idx = Number(e.currentTarget.dataset.index);
+    const map = ['', 'hired', 'idle'];
+    this.setData({ selectedHiredStatus: map[idx] || '' });
+  },
+
+  onHealthCertSelect(e) {
+    this.setData({ selectedHealthCertStatus: e.currentTarget.dataset.value || '' });
+  },
+
+  onKaTagSelect(e) {
+    const tag = e.currentTarget.dataset.tag;
+    const selected = [...this.data.selectedKaTags];
+    const idx = selected.indexOf(tag);
+    if (idx !== -1) {
+      selected.splice(idx, 1);
+    } else {
+      selected.push(tag);
+    }
+    this.setData({ selectedKaTags: selected });
   },
 
   onSortTabTap(e) {
@@ -145,6 +209,13 @@ Page({
   // ==================== 提交搜索 ====================
 
   submitSearch() {
+    const ageMin = String(this.data.selectedAgeMin || '').trim();
+    const ageMax = String(this.data.selectedAgeMax || '').trim();
+    if (ageMin && ageMax && Number(ageMin) > Number(ageMax)) {
+      wx.showToast({ title: '年龄最小值不能大于最大值', icon: 'none' });
+      return;
+    }
+
     const params = [
       `searchText=${encodeURIComponent(this.data.searchText)}`,
       `province=${encodeURIComponent(this.data.selectedProvince)}`,
@@ -153,6 +224,11 @@ Page({
       `street=${encodeURIComponent(this.data.selectedStreet)}`,
       `sort=${this.data.sortIndex}`,
       `tag=${encodeURIComponent(this.data.selectedTag)}`,
+      `status=${encodeURIComponent(this.data.selectedHiredStatus)}`,
+      `healthCertStatus=${encodeURIComponent(this.data.selectedHealthCertStatus)}`,
+      `ageMin=${encodeURIComponent(ageMin)}`,
+      `ageMax=${encodeURIComponent(ageMax)}`,
+      `kaTags=${encodeURIComponent(JSON.stringify(this.data.selectedKaTags))}`,
     ].join('&');
 
     wx.navigateTo({ url: `/pages/query-results/query-results?${params}` });

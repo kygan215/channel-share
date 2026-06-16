@@ -8,6 +8,8 @@
     "pages/import/import",
     "pages/manage/manage",
     "pages/settings/settings",
+    "pages/health-cert-reviews/health-cert-reviews",
+    "pages/whitelist-applications/whitelist-applications",
     "pages/about/about",
     "pages/privacy/privacy",
     "pages/agreement/agreement"
@@ -16,7 +18,7 @@
     "backgroundColor": "#f5f5f5",
     "backgroundTextStyle": "light",
     "navigationBarBackgroundColor": "#07c160",
-    "navigationBarTitleText": "促销信息共享",
+    "navigationBarTitleText": "促销人员管理",
     "navigationBarTextStyle": "white"
   },
   "tabBar": {
@@ -41,11 +43,5 @@
   },
   "sitemapLocation": "sitemap.json",
   "style": "v2",
-  "lazyCodeLoading": "requiredComponents",
-  "permission": {
-    "scope.userLocation": {
-      "desc": "你的位置信息将用于自动填写省份/城市/区镇"
-    }
-  },
-  "requiredPrivateInfos": ["chooseLocation", "getLocation"]
+  "lazyCodeLoading": "requiredComponents"
 }

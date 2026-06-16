@@ -25,11 +25,11 @@
 
     <view class="divider"></view>
 
-    <!-- ========== 自动定位按钮 ========== -->
+    <!-- ========== 位置填写提示 ========== -->
     <view wx:if="{{!editMode}}" class="action-bar">
       <button class="locate-btn" bindtap="autoLocate">
         <text class="locate-icon">📍</text>
-        <text>自动定位并填写位置</text>
+        <text>手动选择省市区</text>
       </button>
     </view>
 
@@ -181,7 +181,7 @@
         </text>
         <input
           class="text-input"
-          placeholder="自动定位后自动填写（选填）"
+          placeholder="请输入详细街道或门店地址（选填）"
           value="{{street}}"
           data-field="street"
           bindinput="onInput"
@@ -342,7 +342,7 @@
         <view class="tag-toggle {{blacklisted ? 'active-black' : ''}}" bindtap="toggleBlacklist">
           <text wx:if="{{blacklisted}}" class="tag-toggle-icon">⚫</text>
           <text wx:else class="tag-toggle-icon">○</text>
-          <text>黑名单</text>
+          <text>风险标记</text>
         </view>
         <view class="tag-toggle {{quality ? 'active-gold' : ''}}" bindtap="toggleQuality">
           <text wx:if="{{quality}}" class="tag-toggle-icon">⭐</text>

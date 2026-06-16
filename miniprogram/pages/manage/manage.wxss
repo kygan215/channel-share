@@ -378,6 +378,7 @@
 
 .healthcert-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 8rpx;
   margin-top: 8rpx;
 }
@@ -410,6 +411,37 @@
 .healthcert-btn.btn-review {
   background: var(--primary-light);
   color: var(--primary);
+}
+
+.healthcert-btn.btn-delete {
+  background: var(--danger-light);
+  color: var(--danger);
+}
+
+.healthcert-file {
+  margin-top: 8rpx;
+  padding: 10rpx 14rpx;
+  border-radius: var(--radius-md);
+  background: var(--gray-1);
+  display: flex;
+  align-items: center;
+  gap: 10rpx;
+}
+
+.healthcert-file-name {
+  flex: 1;
+  min-width: 0;
+  font-size: 20rpx;
+  color: var(--gray-7);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.healthcert-file-size {
+  flex-shrink: 0;
+  font-size: 18rpx;
+  color: var(--gray-5);
 }
 
 /* =========================================================== */
@@ -480,6 +512,57 @@
   border-radius: var(--radius-md);
   background: var(--gray-2);
   margin-bottom: 20rpx;
+}
+
+.review-file {
+  margin-bottom: 20rpx;
+  padding: 24rpx;
+  border-radius: var(--radius-md);
+  background: var(--gray-1);
+  border: 2rpx solid var(--gray-2);
+  display: flex;
+  align-items: center;
+  gap: 18rpx;
+}
+
+.review-file:active {
+  background: #eef2f6;
+}
+
+.review-file-ext {
+  width: 96rpx;
+  height: 96rpx;
+  line-height: 96rpx;
+  text-align: center;
+  border-radius: var(--radius-md);
+  background: var(--blue-light);
+  color: var(--blue);
+  font-size: 22rpx;
+  font-weight: 700;
+  text-transform: uppercase;
+  flex-shrink: 0;
+}
+
+.review-file-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8rpx;
+}
+
+.review-file-name {
+  font-size: var(--font-md);
+  color: var(--gray-8);
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.review-file-desc {
+  font-size: var(--font-xs);
+  color: var(--gray-5);
 }
 
 .review-actions {
@@ -748,7 +831,7 @@
 }
 
 /* =========================================================== */
-/* 个人模式提示条                                               */
+/* 未授权提示条                                                */
 /* =========================================================== */
 
 .scope-hint {
@@ -893,4 +976,10 @@
 .back-to-top-hover {
   opacity: 0.8;
   transform: scale(0.9);
+}
+.load-more {
+  padding: 24rpx 0 36rpx;
+  text-align: center;
+  color: #999;
+  font-size: 24rpx;
 }

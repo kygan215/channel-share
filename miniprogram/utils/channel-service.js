@@ -14,54 +14,204 @@
 // 第一部分：API 调用 — 跟云函数通信
 // ============================================================
 
-// 获取所有促销员记录（支持分页 + 60秒本地缓存）
-// options：可选参数 { page: 第几页, pageSize: 每页几条 }
-// 返回：促销员数据数组
-async function getAllChannels(options = {}) {
-  const page = options.page || 1;           // 默认第1页
-  const pageSize = options.pageSize || 500;  // 默认每页500条
+async function loginByWechat() {
+  if (wx.getStorageSync('account_logged_out')) return '';
 
-  // 如果是首页全量数据请求（第1页500条），走本地缓存
-  // 缓存有效期60秒，60秒内不重复请求服务器
-  if (page === 1 && pageSize === 500) {
-    const cached = wx.getStorageSync('channels_cache');
-    // 如果本地有缓存，且没超过60秒 → 直接用缓存数据
-    if (cached && cached.data && cached.timestamp) {
-      const age = Date.now() - cached.timestamp; // 计算缓存已存在多久
-      if (age < 60000) {
-        return cached.data; // 缓存没过期，直接返回
-      }
+  const cachedOpenid = wx.getStorageSync('_openid') || ((wx.getStorageSync('userInfo') || {}).openid);
+  if (cachedOpenid) return cachedOpenid;
+
+  const res = await wx.cloud.callFunction({ name: 'login' });
+  const result = res.result || {};
+  const openid = result.openid || '';
+  if (openid) {
+    wx.setStorageSync('_openid', openid);
+    const userInfo = wx.getStorageSync('userInfo') || {};
+    wx.setStorageSync('userInfo', { ...userInfo, openid });
+  }
+  return openid;
+}
+
+function isAccountLoggedOut() {
+  return !!wx.getStorageSync('account_logged_out');
+}
+
+function requireActiveSession(message) {
+  if (!isAccountLoggedOut()) return true;
+  wx.showToast({
+    title: message || '请先登录后再操作',
+    icon: 'none',
+  });
+  return false;
+}
+
+function buildListPayload(options = {}) {
+  return {
+    page: options.page,
+    pageSize: options.pageSize,
+    searchText: options.searchText,
+    selectedTag: options.selectedTag,
+    tag: options.tag,
+    selectedHired: options.selectedHired,
+    hired: options.hired,
+    status: options.status,
+    province: options.province,
+    city: options.city,
+    district: options.district,
+    street: options.street,
+    selectedStreet: options.selectedStreet,
+    ageMin: options.ageMin,
+    ageMax: options.ageMax,
+    selectedAgeMin: options.selectedAgeMin,
+    selectedAgeMax: options.selectedAgeMax,
+    kaTags: options.kaTags,
+    selectedKaTags: options.selectedKaTags,
+    sort: options.sort,
+    sortIndex: options.sortIndex,
+    healthCertStatus: options.healthCertStatus,
+  };
+}
+
+async function callChannelListAction(action, data = {}) {
+  const res = await wx.cloud.callFunction({
+    name: 'channel',
+    data: { action, data },
+  });
+  return res.result || { success: false, message: '请求失败' };
+}
+
+// 获取一页促销员记录，返回 data/total/hasMore，供列表页分页使用
+async function getChannelsPage(options = {}) {
+  if (isAccountLoggedOut()) {
+    return { data: [], total: 0, page: 1, pageSize: options.pageSize || 50, hasMore: false };
+  }
+
+  const userInfo = wx.getStorageSync('userInfo') || {};
+  if (!userInfo.openid) {
+    return { data: [], total: 0, page: 1, pageSize: options.pageSize || 50, hasMore: false };
+  }
+
+  const page = options.page || 1;
+  const pageSize = options.pageSize || 50;
+  try {
+    const result = await callChannelListAction('list', buildListPayload({ ...options, page, pageSize }));
+    if (result && result.success) {
+      return {
+        data: result.data || [],
+        total: result.total || 0,
+        page: result.page || page,
+        pageSize: result.pageSize || pageSize,
+        hasMore: !!result.hasMore,
+      };
     }
+    wx.showToast({ title: result.message || '数据加载失败', icon: 'none' });
+    return { data: [], total: 0, page, pageSize, hasMore: false };
+  } catch (err) {
+    console.error('getChannelsPage error:', err);
+    wx.showToast({ title: '网络异常，请检查网络', icon: 'none' });
+    return { data: [], total: 0, page, pageSize, hasMore: false };
+  }
+}
+
+// 获取所有促销员记录。仅用于统计、导出等明确需要全量数据的场景。
+async function getAllChannels(options = {}) {
+  if (isAccountLoggedOut()) return [];
+
+  const userInfo = wx.getStorageSync('userInfo') || {};
+  if (!userInfo.openid) {
+    return [];
   }
 
   try {
-    // 调用云函数 channel，执行 list 操作
-    const res = await wx.cloud.callFunction({
-      name: 'channel',
-      data: { action: 'list', data: { page, pageSize } },
-    });
-    // 如果云函数返回成功
-    if (res.result && res.result.success) {
-      const data = res.result.data || [];
-      // 如果是首页全量数据，写入本地缓存（下次不用再请求）
-      if (page === 1 && pageSize === 500) {
-        wx.setStorageSync('channels_cache', { data, timestamp: Date.now() });
-      }
-      return data;
+    const result = await callChannelListAction('listAll', buildListPayload(options));
+    if (result && result.success) {
+      return result.data || [];
     }
-    // 云函数返回了但不是成功状态 → 返回空数组
+    wx.showToast({ title: result.message || '数据加载失败', icon: 'none' });
     return [];
   } catch (err) {
-    // 网络错误/服务器超时等情况
     console.error('getAllChannels error:', err);
     wx.showToast({ title: '网络异常，请检查网络', icon: 'none' });
     return [];
   }
 }
 
+async function getChannelStats(options = {}) {
+  if (isAccountLoggedOut()) {
+    return { total: 0, hired: 0, quality: 0, provinces: 0, avgAge: '-', ageCount: 0 };
+  }
+
+  const userInfo = wx.getStorageSync('userInfo') || {};
+  if (!userInfo.openid) {
+    return { total: 0, hired: 0, quality: 0, provinces: 0, avgAge: '-', ageCount: 0 };
+  }
+
+  try {
+    const result = await callChannelListAction('stats', buildListPayload(options));
+    if (result && result.success) {
+      return result.stats || { total: 0, hired: 0, quality: 0, provinces: 0, avgAge: '-', ageCount: 0 };
+    }
+    return { total: 0, hired: 0, quality: 0, provinces: 0, avgAge: '-', ageCount: 0 };
+  } catch (err) {
+    console.error('getChannelStats error:', err);
+    return { total: 0, hired: 0, quality: 0, provinces: 0, avgAge: '-', ageCount: 0 };
+  }
+}
+
+async function getFilterOptions(options = {}) {
+  if (isAccountLoggedOut()) return { kaTags: [] };
+
+  const userInfo = wx.getStorageSync('userInfo') || {};
+  if (!userInfo.openid) return { kaTags: [] };
+
+  try {
+    const result = await callChannelListAction('filterOptions', buildListPayload(options));
+    if (result && result.success) {
+      return {
+        kaTags: result.kaTags || [],
+      };
+    }
+    return { kaTags: [] };
+  } catch (err) {
+    console.error('getFilterOptions error:', err);
+    return { kaTags: [] };
+  }
+}
+
+function hasTeamDataAccess(auth = {}) {
+  return !!(
+    auth.isAdmin
+    || auth.isViewer
+    || auth.canViewTeamData
+    || auth.role === 'admin'
+    || auth.role === 'viewer'
+  );
+}
+
+function hasAppDataAccess(auth = {}) {
+  return !!(
+    hasTeamDataAccess(auth)
+    || auth.isMember
+    || auth.canUseOwnData
+    || auth.registered
+    || auth.role === 'member'
+  );
+}
+
 // checkAuth：检查当前用户的权限身份
-// 返回：{ success, isAdmin（是否管理员）, isViewer（是否查看者）, registered（是否注册）, role（角色名） }
+// 返回：{ success, isAdmin, isViewer, isMember, registered, role }
 async function checkAuth() {
+  if (isAccountLoggedOut()) {
+    return {
+      success: true,
+      isAdmin: false,
+      isViewer: false,
+      isMember: false,
+      registered: false,
+      role: null,
+      openid: '',
+    };
+  }
+
   try {
     // 调用云函数的 authCheck 操作
     const res = await wx.cloud.callFunction({
@@ -76,15 +226,20 @@ async function checkAuth() {
   }
 }
 
-// checkWhitelist：验证手机号是否在白名单中
-// phone：要验证的手机号
+function buildWhitelistData(input) {
+  if (typeof input === 'string') return { phone: input };
+  return input || {};
+}
+
+// checkWhitelist：验证白名单身份
+// input：{ phone, code/smsCode }
 // 返回：{ success, message }
-async function checkWhitelist(phone) {
+async function checkWhitelist(input) {
   try {
     // 调用云函数的 whitelistCheck 操作
     const res = await wx.cloud.callFunction({
       name: 'channel',
-      data: { action: 'whitelistCheck', data: { phone } },
+      data: { action: 'whitelistCheck', data: buildWhitelistData(input) },
     });
     return res.result || { success: false, message: '验证失败' };
   } catch (err) {
@@ -92,18 +247,46 @@ async function checkWhitelist(phone) {
   }
 }
 
-// verifyMyWhitelist：当前用户主动验证自己的白名单身份
-// phone：当前用户的手机号
-// 如果验证通过，下一次 checkAuth 就能拿到 viewer 角色，看到全部数据
-async function verifyMyWhitelist(phone) {
+async function sendPhoneCode(phone) {
   try {
     const res = await wx.cloud.callFunction({
       name: 'channel',
-      data: { action: 'whitelistCheck', data: { phone } },
+      data: { action: 'sendPhoneCode', data: { phone } },
+    });
+    return res.result || { success: false, message: '发送失败' };
+  } catch (err) {
+    return { success: false, message: '网络错误，请稍后重试' };
+  }
+}
+
+async function verifyPhoneCode(input) {
+  try {
+    const res = await wx.cloud.callFunction({
+      name: 'channel',
+      data: { action: 'verifyPhoneCode', data: buildWhitelistData(input) },
     });
     return res.result || { success: false, message: '验证失败' };
   } catch (err) {
     return { success: false, message: '网络错误' };
+  }
+}
+
+// verifyMyWhitelist：兼容旧调用名，实际走短信验证码登录/绑定
+async function verifyMyWhitelist(input) {
+  return verifyPhoneCode(input);
+}
+
+// applyWhitelist：当前用户申请加入白名单
+// data：{ phone, reason, applicationReason, nickname, realName, position, region }
+async function applyWhitelist(data) {
+  try {
+    const res = await wx.cloud.callFunction({
+      name: 'channel',
+      data: { action: 'whitelistApply', data },
+    });
+    return res.result || { success: false, message: '提交失败' };
+  } catch (err) {
+    return { success: false, message: '网络错误，请稍后重试' };
   }
 }
 
@@ -129,22 +312,7 @@ function getSettings() {
 // getUserId：获取或初始化当前用户的微信 openid
 // 返回：openid 字符串
 async function getUserId() {
-  // 先从本地存储取（之前存过就直接用）
-  let openid = wx.getStorageSync('_openid');
-  if (!openid) {
-    try {
-      // 本地没有 → 调用 login 云函数获取
-      const { result } = await wx.cloud.callFunction({ name: 'login' });
-      openid = result.openid;
-      // 存到本地，下次不用再请求
-      wx.setStorageSync('_openid', openid);
-    } catch (err) {
-      // 如果连 login 云函数都调用失败，生成一个临时ID
-      openid = 'u' + Date.now();
-      wx.setStorageSync('_openid', openid);
-    }
-  }
-  return openid;
+  return await loginByWechat();
 }
 
 // buildHireByIdentity：构建聘用时的身份标识字符串
@@ -156,12 +324,13 @@ function buildHireByIdentity() {
   const province = userInfo.province || '';   // 省份
   const city = userInfo.city || '';           // 城市
   const position = userInfo.position || '';   // 职位
-  const nickname = userInfo.nickname || '';   // 昵称
+  const realName = userInfo.realName || '';   // 真实姓名
+  const nickname = userInfo.nickname || userInfo.wechatNickname || '';   // 昵称
   const parts = [];
   const region = province + city;             // 合并省+市
   if (region) parts.push(region);             // 如果有省市区信息就加进去
   if (position) parts.push(position);         // 有职位就加进去
-  if (nickname) parts.push(nickname);         // 有昵称就加进去
+  if (realName || nickname) parts.push(realName || nickname); // 真实姓名优先
   // 用 · 连接，比如"广东省深圳市 · 区域经理 · 张三"
   return parts.join(' · ') || nickname || '匿名用户';
 }
@@ -170,7 +339,7 @@ function buildHireByIdentity() {
 // 返回：昵称或"匿名用户"
 function getMyNickname() {
   const userInfo = wx.getStorageSync('userInfo') || {};
-  return userInfo.nickname || '匿名用户';
+  return userInfo.nickname || userInfo.wechatNickname || '匿名用户';
 }
 
 // getMyOpenid：获取当前用户的 openid
@@ -206,6 +375,66 @@ function getHealthCertText(healthCert) {
   if (status === 'pending') return '待审核';
   if (status === 'rejected') return '未通过';
   return '未上传';
+}
+
+const HEALTH_CERT_IMAGE_EXTS = ['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'heic'];
+
+function getFileExt(value) {
+  const text = String(value || '').split('?')[0];
+  const match = text.match(/\.([a-zA-Z0-9]+)$/);
+  return match ? match[1].toLowerCase() : '';
+}
+
+function formatFileSize(size) {
+  const value = Number(size || 0);
+  if (!value) return '';
+  if (value < 1024) return `${value}B`;
+  if (value < 1024 * 1024) return `${Math.round(value / 102.4) / 10}KB`;
+  return `${Math.round(value / 1024 / 102.4) / 10}MB`;
+}
+
+function getHealthCertFileMeta(healthCert) {
+  const cert = healthCert || {};
+  const fileName = cert.fileName || (cert.fileId ? '健康证材料' : '');
+  const fileExt = (cert.fileExt || getFileExt(fileName) || getFileExt(cert.fileId)).toLowerCase();
+  const isImage = cert.fileType === 'image' || HEALTH_CERT_IMAGE_EXTS.includes(fileExt);
+  return {
+    fileName,
+    fileExt,
+    fileType: cert.fileType || (isImage ? 'image' : 'document'),
+    fileSizeText: formatFileSize(cert.fileSize),
+    isImage,
+  };
+}
+
+function cleanDisplayText(value) {
+  return String(value || '').trim();
+}
+
+function buildRecorderRegionText(item) {
+  const rawParts = [
+    item.recorderProvince || item.recorderRegion,
+    item.recorderCity,
+    item.recorderDistrict,
+  ].map(cleanDisplayText).filter(Boolean);
+  const parts = [];
+  rawParts.forEach((part) => {
+    const duplicate = parts.some((saved) => saved === part || saved.indexOf(part) !== -1 || part.indexOf(saved) !== -1);
+    if (!duplicate) parts.push(part);
+  });
+  return parts.join('');
+}
+
+function buildRecorderIdentity(item) {
+  const region = buildRecorderRegionText(item);
+  const position = cleanDisplayText(item.recorderPosition);
+  const name = cleanDisplayText(
+    item.recorderRealName
+    || item.recorderName
+    || item.realName
+    || item.recorderNickname
+  );
+  return `${region}${position}${name}`;
 }
 
 // getLatestHireInfo：获取最近一次聘用信息
@@ -274,8 +503,10 @@ function processData(options) {
     const searchableText = [
       item.sn, item.name, item.province, item.city, item.district,
       item.street, item.phone, item.wechat, item.age, item.remark,
-      item.baseSalary, item.recorderNickname, item.recorderPosition,
-      item.blacklisted ? '黑名单' : '',
+      item.baseSalary, item.recorderNickname, item.recorderRealName,
+      item.recorderPosition, item.recorderProvince, item.recorderCity,
+      item.recorderDistrict,
+      item.blacklisted ? '风险标记' : '',
       item.quality ? '优质 优质临促' : '',
       item.hired ? '合作中 聘用中' : '',
       healthCertText,
@@ -354,15 +585,17 @@ function processData(options) {
     const hireStatus = hasHistory ? 'hired_before' : 'none';         // 聘用状态
     const kaTags = normalizeTags(item.kaTags);
     const latestHire = getLatestHireInfo(item, hireHistory);
+    const healthCertFile = getHealthCertFileMeta(item.healthCert);
+    const recorderIdentity = buildRecorderIdentity(item);
     // 拼装展示标签
     const detailTags = [];
     if (item.age) detailTags.push(`年龄 ${item.age}岁`);
     if (kaTags.length > 0) detailTags.push(`卖场 ${kaTags.length}项`);
     if (item.baseSalary) detailTags.push(`底薪 ${item.baseSalary}元/天`);
-    if (item.blacklisted) detailTags.push('黑名单');
+    if (item.blacklisted) detailTags.push('风险标记');
     if (item.quality) detailTags.push('优质临促');
     detailTags.push(`健康证${getHealthCertText(item.healthCert)}`);
-    if (hasComments) detailTags.push(`评价 ${item.comments.length}条`);
+    if (hasComments) detailTags.push(`备注 ${item.comments.length}条`);
 
     // 返回增强后的数据（在原有字段基础上附加了 _ 开头的字段）
     return {
@@ -374,6 +607,13 @@ function processData(options) {
       _isCreator: item.creatorUserId === currentUserId,   // 是否当前用户创建的
       _detailTags: detailTags,                            // 展示标签数组
       _healthCertText: getHealthCertText(item.healthCert),// 健康证状态
+      _healthCertFileName: healthCertFile.fileName,
+      _healthCertFileExt: healthCertFile.fileExt,
+      _healthCertFileType: healthCertFile.fileType,
+      _healthCertFileSizeText: healthCertFile.fileSizeText,
+      _healthCertIsImage: healthCertFile.isImage,
+      _recorderIdentity: recorderIdentity,
+      _remarkLabel: recorderIdentity ? `${recorderIdentity}备注` : '备注',
       _latestHire: latestHire,                            // 最近聘用信息
       // 下面这些保证字段必定存在（防止前端访问 undefined 报错）
       likes: item.likes || [],
@@ -432,21 +672,21 @@ function exportToCSV(groupedData) {
   if (records.length === 0) return false; // 没有数据，无法导出
 
   // CSV 的表头（Excel 第一行）
-  const headers = ['序号', '姓名', '年龄', '省份', '城市', '区/镇', '乡/县/镇/街道', '电话', '微信号', '卖场经验', '底薪(元/天)', '备注', '内部标注', '聘用状态', '记录人', '记录人职位', '健康证', '评论数'];
+  const headers = ['序号', '姓名', '年龄', '省份', '城市', '区/镇', '乡/县/镇/街道', '电话', '微信号', '卖场经验', '底薪(元/天)', '备注', '内部标注', '聘用状态', '记录人', '健康证', '备注数'];
   // 把每条记录转成一行数组
   const rows = records.map((r) => {
     const healthCertStatus = r.healthCert
       ? ({ none: '未上传', pending: '待审核', approved: '已认证', rejected: '已驳回' }[r.healthCert.status] || '未上传')
       : '未上传';
     const hireStatus = r.hired ? '在岗' : ((r.hireHistory || []).length > 0 ? '有记录' : '空闲');
-    const internalTag = r.blacklisted ? '⚫黑名单' : (r.quality ? '⭐优质' : '');
+    const internalTag = r.blacklisted ? '风险标记' : (r.quality ? '优质' : '');
     return [
       r.sn || '', r.name || '', r.age || '',
       r.province || '', r.city || '', r.district || '', r.street || '',
       r.phone || '', r.wechat || '',
       (r.kaTags || []).join('、'), r.baseSalary || '', r.remark || '',
       internalTag, hireStatus,
-      r.recorderNickname || '', r.recorderPosition || '',
+      r._recorderIdentity || buildRecorderIdentity(r),
       healthCertStatus, (r.comments || []).length,
     ];
   });
@@ -484,10 +724,12 @@ function exportToCSV(groupedData) {
 //   const { getAllChannels, processData } = require('../../utils/channel-service');
 module.exports = {
   // API 调用
-  getAllChannels, checkAuth, checkWhitelist, verifyMyWhitelist, getSettings,
+  getChannelsPage, getAllChannels, getChannelStats, getFilterOptions,
+  checkAuth, checkWhitelist, sendPhoneCode, verifyPhoneCode, verifyMyWhitelist, applyWhitelist, getSettings,
+  hasAppDataAccess, hasTeamDataAccess, isAccountLoggedOut, requireActiveSession,
   // 用户信息
-  getUserId, buildHireByIdentity, getMyNickname, getMyOpenid,
+  getUserId, loginByWechat, buildHireByIdentity, getMyNickname, getMyOpenid,
   // 数据格式化
-  normalizeTags, getHealthCertText, getLatestHireInfo,
+  normalizeTags, getHealthCertText, getHealthCertFileMeta, getLatestHireInfo,
   processData, exportToCSV,
 };

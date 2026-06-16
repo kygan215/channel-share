@@ -14,7 +14,7 @@
   </view>
 
   <!-- ==================== 列表内容 ==================== -->
-  <scroll-view wx:else scroll-y class="list-scroll" refresher-enabled refresher-triggered="{{refreshing}}" bindrefresherrefresh="onPullDownRefresh">
+  <scroll-view wx:else scroll-y class="list-scroll" refresher-enabled refresher-triggered="{{refreshing}}" bindrefresherrefresh="onPullDownRefresh" lower-threshold="120" bindscrolltolower="loadMoreData">
 
     <view wx:for="{{groupedData}}" wx:key="province" class="group slide-up">
 
@@ -35,7 +35,7 @@
             <view class="card-name-col">
               <text class="card-name">{{sub.name || '未命名'}}</text>
               <view class="card-subtitle-row">
-                <text wx:if="{{sub.blacklisted}}" class="card-badge badge-black">⚫ 黑名单</text>
+                <text wx:if="{{sub.blacklisted}}" class="card-badge badge-black">⚫ 风险标记</text>
                 <text wx:elif="{{sub.quality}}" class="card-badge badge-quality">⭐ 优质</text>
                 <text wx:if="{{sub.hired}}" class="card-badge badge-active">✅ 合作中</text>
                 <text wx:elif="{{sub._hireStatus === 'hired_before'}}" class="card-badge badge-hired">已聘用过</text>
@@ -78,11 +78,11 @@
             <text wx:for="{{sub._detailTags}}" wx:key="*this" class="profile-chip">{{item}}</text>
           </view>
 
-          <view wx:if="{{sub.recorderNickname}}" class="recorder-info">
-            <text class="recorder-text">👤 由 {{sub.recorderNickname}}{{sub.recorderPosition ? ' · ' + sub.recorderPosition : ''}} 添加</text>
+          <view wx:if="{{sub._recorderIdentity}}" class="recorder-info">
+            <text class="recorder-text">👤 由 {{sub._recorderIdentity}} 添加</text>
           </view>
           <view wx:if="{{sub.remark}}" class="remark-info">
-            <text class="remark-text">📝 备注：{{sub.remark}}</text>
+            <text class="remark-text">📝 {{sub._remarkLabel}}：{{sub.remark}}</text>
           </view>
           <view wx:if="{{sub.kaTags && sub.kaTags.length > 0}}" class="ka-section">
             <view class="ka-tag-list">
@@ -111,7 +111,7 @@
         <view wx:if="{{sub._hireStatus === 'hired_before'}}" class="hire-status-bar {{sub.hired ? 'active' : 'past'}}">
           <text wx:if="{{sub.hired}}" class="hire-status-text">✅ 聘用中{{sub._latestHire.hiredBy ? ' · 由 ' + sub._latestHire.hiredBy : ''}}{{sub._latestHire.hiredAt ? ' 于 ' + sub._latestHire.hiredAt + ' 聘用' : ''}}</text>
           <text wx:else class="hire-status-text">📌 有合作记录{{sub._latestHire.unhireAt ? ' · 最近解聘 ' + sub._latestHire.unhireAt : ''}}</text>
-          <text wx:if="{{sub._latestHire.comment}}" class="hire-comment">评价：{{sub._latestHire.comment}}</text>
+          <text wx:if="{{sub._latestHire.comment}}" class="hire-comment">备注：{{sub._latestHire.comment}}</text>
         </view>
 
         <!-- ===== 操作栏 ===== -->
@@ -120,10 +120,10 @@
             class="action-btn btn-comment-toggle {{commentExpanded[sub.id] ? 'active' : ''}}"
             data-id="{{sub.id}}"
             bindtap="toggleCommentInput"
-          >💬 评论{{sub.comments.length ? ' (' + sub.comments.length + ')' : ''}}</button>
+          >💬 备注{{sub.comments.length ? ' (' + sub.comments.length + ')' : ''}}</button>
         </view>
 
-        <!-- ===== 评论区域 ===== -->
+        <!-- ===== 协作备注区域 ===== -->
         <view wx:if="{{sub.comments.length > 0}}" class="comments-section">
           <view wx:for="{{sub.comments}}" wx:for-item="c" wx:key="id" class="comment-item">
             <view class="comment-avatar">{{c._avatarChar}}</view>
@@ -144,7 +144,7 @@
           </view>
         </view>
 
-        <!-- ===== 评论输入（可折叠） ===== -->
+        <!-- ===== 协作备注输入（可折叠） ===== -->
         <view wx:if="{{commentExpanded[sub.id]}}" class="comment-input-area">
           <view class="quick-tags">
             <view
@@ -159,7 +159,7 @@
           <view class="comment-input-row">
             <input
               class="comment-input"
-              placeholder="写下对 {{sub.name}} 的评价..."
+              placeholder="填写内部协作备注..."
               value="{{commentTexts[sub.id] || ''}}"
               data-id="{{sub.id}}"
               bindinput="onCommentInput"
@@ -170,6 +170,12 @@
         </view>
 
       </view>
+    </view>
+
+    <view wx:if="{{groupedData.length > 0}}" class="load-more">
+      <text wx:if="{{loadingMore}}">加载中...</text>
+      <text wx:elif="{{hasMore}}">上拉加载更多</text>
+      <text wx:else>已加载全部 {{total}} 条</text>
     </view>
 
     <!-- ===== 空状态 ===== -->

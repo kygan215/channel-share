@@ -1,459 +1,785 @@
-// ============================================================
-// "我的"页面 — 个人中心
-// ============================================================
-// 这个页面负责：
-//   1. 创建账号（填写昵称、职位、所属区域）
-//   2. 修改头像/昵称/职位/区域
-//   3. 退出登录
-//   4. 注销账号（永久删除）
-//   5. 跳转到设置/关于页面
-// ============================================================
-
-// 导入省市区数据
 const { getProvinces, getCities, getDistricts } = require('../../utils/regions');
+const { getUserId } = require('../../utils/user');
+const { checkAuth } = require('../../utils/channel-service');
+const {
+  applyAdminTaskTabBadge,
+  formatBadgeText,
+  refreshAdminTaskSummary,
+} = require('../../utils/admin-tasks');
+
+function clean(value) {
+  return String(value || '').trim();
+}
+
+function buildRegionLabel(province, city, district) {
+  return [province, city, district].filter(Boolean).join(' / ');
+}
+
+function buildRegionText(province, city, district) {
+  return [province, city, district].filter(Boolean).join('');
+}
+
+function buildPersonalTag(province, city, district, position, realName) {
+  const regionText = buildRegionText(province, city, district);
+  return [regionText, position, realName].filter(Boolean).join('');
+}
+
+async function uploadAvatarIfNeeded(filePath) {
+  const avatar = clean(filePath);
+  if (!avatar || avatar.indexOf('cloud://') === 0 || avatar.indexOf('http://') === 0 || avatar.indexOf('https://') === 0) {
+    return avatar;
+  }
+
+  try {
+    const cloudPath = `avatars/${Date.now()}_${Math.random().toString(36).slice(2, 8)}.jpg`;
+    const uploadRes = await wx.cloud.uploadFile({ cloudPath, filePath: avatar });
+    return uploadRes.fileID || avatar;
+  } catch (err) {
+    console.error('upload avatar failed:', err);
+    return avatar;
+  }
+}
+
+function parseWechatProfile(res = {}) {
+  let rawProfile = {};
+  try {
+    rawProfile = res.rawData ? JSON.parse(res.rawData) : {};
+  } catch (err) {
+    rawProfile = {};
+  }
+  return {
+    ...rawProfile,
+    ...(res.userInfo || {}),
+  };
+}
+
+function buildWechatProfilePatch(userInfo = {}, wxProfile = {}) {
+  const nickName = clean(wxProfile.nickName || wxProfile.nickname);
+  const avatarUrl = clean(wxProfile.avatarUrl || wxProfile.avatar);
+  const currentNickname = clean(userInfo.nickname);
+  const currentAvatar = clean(userInfo.avatarUrl);
+  const previousWechatNickname = clean(userInfo.wechatNickname);
+  const previousWechatAvatar = clean(userInfo.wechatAvatarUrl);
+  const patch = {};
+
+  if (nickName) {
+    patch.wechatNickname = nickName;
+    if (!currentNickname || currentNickname === previousWechatNickname || currentNickname === '微信用户' || currentNickname === '匿名用户') {
+      patch.nickname = nickName;
+    }
+  }
+
+  if (avatarUrl) {
+    patch.wechatAvatarUrl = avatarUrl;
+    if (!currentAvatar || currentAvatar === previousWechatAvatar) {
+      patch.avatarUrl = avatarUrl;
+    }
+  }
+
+  return patch;
+}
 
 Page({
-  // ============================================================
-  // data：页面数据
-  // ============================================================
   data: {
-    // 当前登录状态
-    isLoggedIn: false,      // true=已创建账号
+    isLoggedIn: false,
+    profileComplete: false,
     openid: '',
     nickname: '',
+    realName: '',
+    avatarInitial: '?',
     avatarUrl: '',
     position: '',
     region: '',
     province: '',
     city: '',
     district: '',
+    regionLabel: '',
+    personalTag: '',
 
-    // 创建账号表单
-    showSetup: false,         // true=显示创建账号弹窗
-    setupNickname: '',         // 昵称输入
-    setupAvatarUrl: '',        // 头像
-    setupPosition: '',         // 职位输入
-    setupRegion: '',           // 省份选择
-    setupProvinceList: [],      // 省份列表
-    setupProvinceIndex: -1,
-    setupCity: '', setupDistrict: '',
-    setupCityList: [], setupDistrictList: [],
-    setupCityIndex: -1, setupDistrictIndex: -1,
+    showSetup: false,
+    setupNickname: '',
+    setupRealName: '',
+    setupAvatarUrl: '',
+    setupPosition: '',
+    setupRegion: '',
+    setupProvinceList: [],
+    setupProvinceIndex: 0,
+    setupCity: '',
+    setupDistrict: '',
+    setupCityList: [],
+    setupDistrictList: [],
+    setupCityIndex: 0,
+    setupDistrictIndex: 0,
 
-    // 编辑职位 / 区域弹窗
-    showEditPosition: false,
-    editPositionValue: '',
     showEditRegion: false,
-    editRegionList: [], editRegionIndex: -1, editRegionValue: '',
-    editCityValue: '', editDistrictValue: '',
-    editCityList: [], editDistrictList: [],
-    editCityIndex: -1, editDistrictIndex: -1,
+    editRegionList: [],
+    editRegionIndex: 0,
+    editRegionValue: '',
+    editCityValue: '',
+    editDistrictValue: '',
+    editCityList: [],
+    editDistrictList: [],
+    editCityIndex: 0,
+    editDistrictIndex: 0,
 
-    // 注销账号弹窗
     showDeleteAccount: false,
+    adminTaskTotal: 0,
+    adminTaskBadgeText: '',
   },
 
-  // ============================================================
-  // onLoad：页面加载时执行（只执行一次）
-  // ============================================================
   onLoad() {
-    // 获取省份列表供创建账号时选择
     const provinceList = getProvinces();
-    this.setData({ setupProvinceList: provinceList, editRegionList: provinceList });
-  },
-
-  // ============================================================
-  // onShow：每次页面显示时执行
-  // ============================================================
-  onShow() {
-    this.loadUserInfo();
-  },
-
-  // loadUserInfo：从本地存储加载用户信息
-  loadUserInfo() {
-    // 从本地读取之前保存的用户信息
-    const userInfo = wx.getStorageSync('userInfo') || {};
     this.setData({
-      isLoggedIn: !!userInfo.openid,  // 有 openid 说明已创建账号
-      openid: userInfo.openid || '',
-      nickname: userInfo.nickname || '',
-      avatarUrl: userInfo.avatarUrl || '',
-      position: userInfo.position || '',
-      region: userInfo.region || '',
-      province: userInfo.province || userInfo.region || '',
-      city: userInfo.city || '',
-      district: userInfo.district || '',
+      setupProvinceList: provinceList,
+      editRegionList: provinceList,
     });
   },
 
-  // saveUserInfo：把用户信息存到本地并刷新页面
+  async onShow() {
+    this.loadUserInfo();
+    await this.refreshAdminTasks();
+  },
+
+  loadUserInfo() {
+    const userInfo = wx.getStorageSync('userInfo') || {};
+    const nickname = userInfo.nickname || userInfo.wechatNickname || '';
+    const realName = userInfo.realName || '';
+    const province = userInfo.province || userInfo.region || '';
+    const city = userInfo.city || '';
+    const district = userInfo.district || '';
+    const position = userInfo.position || '';
+    const regionLabel = buildRegionLabel(province, city, district);
+    const personalTag = buildPersonalTag(province, city, district, position, realName);
+    const initialSource = nickname || realName || '?';
+    const profileComplete = !!(nickname && realName && position && province);
+
+    this.setData({
+      isLoggedIn: !!userInfo.openid,
+      profileComplete,
+      openid: userInfo.openid || '',
+      nickname,
+      realName,
+      avatarInitial: initialSource.slice(0, 1),
+      avatarUrl: userInfo.avatarUrl || userInfo.wechatAvatarUrl || '',
+      position,
+      region: province,
+      province,
+      city,
+      district,
+      regionLabel,
+      personalTag,
+    });
+  },
+
+  clearAdminTasks() {
+    wx.removeStorageSync('admin_task_summary');
+    applyAdminTaskTabBadge(0);
+    this.setData({ adminTaskTotal: 0, adminTaskBadgeText: '' });
+  },
+
+  async refreshAdminTasks() {
+    if (!this.data.isLoggedIn) {
+      this.clearAdminTasks();
+      return;
+    }
+
+    const auth = await checkAuth();
+    if (!auth.isAdmin) {
+      this.clearAdminTasks();
+      return;
+    }
+
+    const summary = await refreshAdminTaskSummary({ confirmedAdmin: true });
+    const total = Number(summary.total || 0);
+    this.setData({
+      adminTaskTotal: total,
+      adminTaskBadgeText: total > 0 ? formatBadgeText(total) : '',
+    });
+  },
+
   saveUserInfo(userInfo) {
     wx.setStorageSync('userInfo', userInfo);
     this.loadUserInfo();
   },
 
-  // ============================================================
-  // 创建账号流程
-  // ============================================================
+  updateUserInfo(patch) {
+    const currentInfo = wx.getStorageSync('userInfo') || {};
+    this.saveUserInfo({ ...currentInfo, ...patch });
+  },
 
-  // startCreateAccount：打开创建账号弹窗
   startCreateAccount() {
+    const userInfo = wx.getStorageSync('userInfo') || {};
+    const provinceList = this.data.setupProvinceList.length ? this.data.setupProvinceList : getProvinces();
+    const province = userInfo.province || userInfo.region || '';
+    const city = userInfo.city || '';
+    const district = userInfo.district || '';
+    const cityList = province ? getCities(province) : [];
+    const districtList = city ? getDistricts(city) : [];
+
     this.setData({
       showSetup: true,
-      setupNickname: '', setupAvatarUrl: '', setupPosition: '', setupRegion: '',
-      setupProvinceIndex: -1, setupCity: '', setupDistrict: '',
-      setupCityList: [], setupDistrictList: [],
-      setupCityIndex: -1, setupDistrictIndex: -1,
+      setupNickname: userInfo.nickname || userInfo.wechatNickname || '',
+      setupRealName: userInfo.realName || '',
+      setupAvatarUrl: userInfo.avatarUrl || userInfo.wechatAvatarUrl || '',
+      setupPosition: userInfo.position || '',
+      setupRegion: province,
+      setupProvinceList: provinceList,
+      setupProvinceIndex: Math.max(provinceList.indexOf(province), 0),
+      setupCity: city,
+      setupDistrict: district,
+      setupCityList: cityList,
+      setupDistrictList: districtList,
+      setupCityIndex: Math.max(cityList.indexOf(city), 0),
+      setupDistrictIndex: Math.max(districtList.indexOf(district), 0),
     });
   },
 
-  // cancelCreateAccount：取消创建
   cancelCreateAccount() {
     this.setData({ showSetup: false });
   },
 
-  // 选择头像（微信头像组件）
+  noop() {},
+
+  onAvatarTap() {
+    if (!this.data.isLoggedIn) {
+      this.startWechatLogin();
+      return;
+    }
+    if (this.data.isLoggedIn) this.changeAvatar();
+  },
+
+  onNameTap() {
+    if (!this.data.isLoggedIn) {
+      this.startWechatLogin();
+      return;
+    }
+    if (this.data.isLoggedIn) this.editNickname();
+  },
+
+  confirmLoginTerms() {
+    return new Promise((resolve) => {
+      if (wx.getStorageSync('settings_login_terms_agreed')) {
+        resolve(true);
+        return;
+      }
+      wx.showModal({
+        title: '登录前请确认',
+        content: '登录表示你已阅读并同意《用户协议》和《隐私政策》。我们会处理你的微信 OpenID、头像、昵称和手机号绑定状态，用于账号识别、个人数据管理和权限申请。',
+        confirmText: '同意并登录',
+        cancelText: '取消',
+        success: (res) => {
+          if (res.confirm) {
+            wx.setStorageSync('settings_login_terms_agreed', true);
+            wx.setStorageSync('privacy_agreed', true);
+          }
+          resolve(!!res.confirm);
+        },
+        fail: () => resolve(false),
+      });
+    });
+  },
+
+  requestWechatProfile() {
+    return new Promise((resolve, reject) => {
+      if (!wx.getUserProfile) {
+        resolve({ unsupported: true, userInfo: {} });
+        return;
+      }
+
+      wx.getUserProfile({
+        desc: '用于账号登录',
+        lang: 'zh_CN',
+        success: (res) => {
+          resolve({ unsupported: false, userInfo: parseWechatProfile(res) });
+        },
+        fail: reject,
+      });
+    });
+  },
+
+  async startWechatLogin() {
+    const agreed = await this.confirmLoginTerms();
+    if (!agreed) return;
+
+    wx.showLoading({ title: '登录中...' });
+    try {
+      let profileAuth = { unsupported: true, userInfo: {} };
+      try {
+        profileAuth = await this.requestWechatProfile();
+      } catch (profileErr) {
+        const msg = String((profileErr && (profileErr.errMsg || profileErr.message)) || '');
+        if (msg.indexOf('auth deny') !== -1 || msg.indexOf('deny') !== -1 || msg.indexOf('cancel') !== -1) {
+          wx.hideLoading();
+          wx.showModal({
+            title: '微信授权未完成',
+            content: '需要你同意微信授权后才能自动同步头像和昵称。',
+            showCancel: false,
+          });
+          return;
+        }
+        throw profileErr;
+      }
+
+      wx.removeStorageSync('account_logged_out');
+      const openid = await getUserId();
+      if (!openid) {
+        wx.hideLoading();
+        wx.showToast({ title: '微信登录失败，请重试', icon: 'none' });
+        return;
+      }
+
+      const existingInfo = wx.getStorageSync('userInfo') || {};
+      const patch = buildWechatProfilePatch(existingInfo, profileAuth.userInfo || {});
+      wx.setStorageSync('userInfo', {
+        ...existingInfo,
+        ...patch,
+        openid,
+        loginMethod: existingInfo.loginMethod || 'wechat',
+      });
+      wx.removeStorageSync('auth_status');
+      this.loadUserInfo();
+      await this.refreshAdminTasks();
+      wx.hideLoading();
+
+      const latestInfo = wx.getStorageSync('userInfo') || {};
+      const syncedProfile = !!(latestInfo.nickname || latestInfo.wechatNickname || latestInfo.avatarUrl || latestInfo.wechatAvatarUrl);
+      wx.showModal({
+        title: '微信登录成功',
+        content: syncedProfile
+          ? '已同步微信头像和昵称。请完善资料后提交团队权限申请。'
+          : '已完成微信登录。当前微信未返回头像昵称，请在本页完善资料后继续使用。',
+        showCancel: false,
+      });
+    } catch (err) {
+      wx.hideLoading();
+      console.error('wechat login failed:', err);
+      wx.showToast({ title: '微信登录失败', icon: 'none' });
+    }
+  },
+
   onChooseAvatar(e) {
     this.setData({ setupAvatarUrl: e.detail.avatarUrl });
   },
 
-  // 昵称输入
   onSetupNicknameInput(e) {
     this.setData({ setupNickname: e.detail.value });
   },
+
   onSetupNicknameBlur(e) {
-    if (e.detail.value && !this.data.setupNickname) {
-      this.setData({ setupNickname: e.detail.value });
-    }
+    if (e.detail.value) this.setData({ setupNickname: e.detail.value });
   },
 
-  // 职位输入
+  onSetupRealNameInput(e) {
+    this.setData({ setupRealName: e.detail.value });
+  },
+
   onSetupPositionInput(e) {
     this.setData({ setupPosition: e.detail.value });
   },
 
-  // 省份选择器变化
   onSetupRegionChange(e) {
-    const idx = parseInt(e.detail.value, 10);
-    const province = this.data.setupProvinceList[idx];
-    const cityList = getCities(province);
+    const index = Number(e.detail.value);
+    const province = this.data.setupProvinceList[index] || '';
+    const cityList = province ? getCities(province) : [];
     this.setData({
-      setupProvinceIndex: idx, setupRegion: province,
-      setupCityList: cityList, setupCityIndex: -1, setupCity: '',
-      setupDistrictList: [], setupDistrictIndex: -1, setupDistrict: '',
+      setupProvinceIndex: index,
+      setupRegion: province,
+      setupCityList: cityList,
+      setupCityIndex: 0,
+      setupCity: '',
+      setupDistrictList: [],
+      setupDistrictIndex: 0,
+      setupDistrict: '',
     });
   },
 
-  // 城市选择器变化
+  onSetupRegionTap() {
+    if (this.data.setupRegion || this.data.setupProvinceList.length === 0) return;
+    const index = Math.max(this.data.setupProvinceIndex, 0);
+    const province = this.data.setupProvinceList[index] || '';
+    const cityList = province ? getCities(province) : [];
+    this.setData({
+      setupProvinceIndex: index,
+      setupRegion: province,
+      setupCityList: cityList,
+      setupCityIndex: 0,
+      setupCity: '',
+      setupDistrictList: [],
+      setupDistrictIndex: 0,
+      setupDistrict: '',
+    });
+  },
+
   onSetupCityChange(e) {
-    const idx = parseInt(e.detail.value, 10);
-    const city = this.data.setupCityList[idx];
-    const districtList = getDistricts(city);
+    const index = Number(e.detail.value);
+    const city = this.data.setupCityList[index] || '';
+    const districtList = city ? getDistricts(city) : [];
     this.setData({
-      setupCityIndex: idx, setupCity: city,
-      setupDistrictList: districtList, setupDistrictIndex: -1, setupDistrict: '',
+      setupCityIndex: index,
+      setupCity: city,
+      setupDistrictList: districtList,
+      setupDistrictIndex: 0,
+      setupDistrict: '',
     });
   },
 
-  // 区镇选择器变化
+  onSetupCityTap() {
+    if (this.data.setupCity || this.data.setupCityList.length === 0) return;
+    const index = Math.max(this.data.setupCityIndex, 0);
+    const city = this.data.setupCityList[index] || '';
+    const districtList = city ? getDistricts(city) : [];
+    this.setData({
+      setupCityIndex: index,
+      setupCity: city,
+      setupDistrictList: districtList,
+      setupDistrictIndex: 0,
+      setupDistrict: '',
+    });
+  },
+
   onSetupDistrictChange(e) {
-    const idx = parseInt(e.detail.value, 10);
+    const index = Number(e.detail.value);
     this.setData({
-      setupDistrictIndex: idx,
-      setupDistrict: this.data.setupDistrictList[idx],
+      setupDistrictIndex: index,
+      setupDistrict: this.data.setupDistrictList[index] || '',
     });
   },
 
-  // confirmCreateAccount：确认创建账号
+  onSetupDistrictTap() {
+    if (this.data.setupDistrict || this.data.setupDistrictList.length === 0) return;
+    const index = Math.max(this.data.setupDistrictIndex, 0);
+    this.setData({
+      setupDistrictIndex: index,
+      setupDistrict: this.data.setupDistrictList[index] || '',
+    });
+  },
+
   async confirmCreateAccount() {
-    // 校验：昵称必填
-    const nickname = this.data.setupNickname.trim();
+    const nickname = clean(this.data.setupNickname);
+    const realName = clean(this.data.setupRealName);
+    const position = clean(this.data.setupPosition);
+    const province = clean(this.data.setupRegion);
+    const city = clean(this.data.setupCity);
+    const district = clean(this.data.setupDistrict);
+
     if (!nickname) {
       wx.showToast({ title: '请输入昵称', icon: 'none' });
       return;
     }
-    // 校验：职位必填
-    const position = this.data.setupPosition.trim();
+    if (!realName) {
+      wx.showToast({ title: '请输入真实姓名', icon: 'none' });
+      return;
+    }
     if (!position) {
       wx.showToast({ title: '请输入职位', icon: 'none' });
       return;
     }
-    // 校验：省份必选
-    const province = this.data.setupRegion;
     if (!province) {
       wx.showToast({ title: '请选择省份', icon: 'none' });
       return;
     }
 
-    // 获取或初始化 openid
-    let openid = wx.getStorageSync('_openid');
-    if (!openid) {
-      try {
-        const { result } = await wx.cloud.callFunction({ name: 'login' });
-        openid = result.openid;
-        wx.setStorageSync('_openid', openid);
-      } catch (err) {
-        openid = 'u' + Date.now();
-        wx.setStorageSync('_openid', openid);
-      }
+    wx.showLoading({ title: '保存中...' });
+    try {
+      const existingInfo = wx.getStorageSync('userInfo') || {};
+      wx.removeStorageSync('account_logged_out');
+      const openid = await getUserId();
+      const avatarUrl = await uploadAvatarIfNeeded(this.data.setupAvatarUrl || existingInfo.avatarUrl || '');
+      this.saveUserInfo({
+        ...existingInfo,
+        openid,
+        nickname,
+        realName,
+        avatarUrl,
+        position,
+        region: province,
+        province,
+        city,
+        district,
+      });
+      this.setData({ showSetup: false });
+      wx.hideLoading();
+      wx.showToast({ title: '账号创建成功', icon: 'success' });
+    } catch (err) {
+      wx.hideLoading();
+      console.error('create account failed:', err);
+      wx.showToast({ title: '创建失败，请重试', icon: 'none' });
     }
-
-    // 收集表单数据
-    const avatarUrl = this.data.setupAvatarUrl || '';
-    const city = this.data.setupCity;
-    const district = this.data.setupDistrict;
-
-    // 保存到本地
-    this.saveUserInfo({
-      openid, nickname, avatarUrl, position,
-      region: province, province, city, district,
-    });
-    this.setData({ showSetup: false });
-    wx.showToast({ title: '账号创建成功', icon: 'success' });
   },
 
-  // ============================================================
-  // 修改头像（上传到微信云存储）
-  // ============================================================
   changeAvatar() {
     wx.chooseImage({
-      count: 1,                         // 只选一张
-      sizeType: ['compressed'],          // 压缩图
-      sourceType: ['album', 'camera'],   // 相册或相机
+      count: 1,
+      sizeType: ['compressed'],
+      sourceType: ['album', 'camera'],
       success: async (res) => {
         const tempPath = res.tempFilePaths[0];
         wx.showLoading({ title: '上传中...' });
         try {
-          // 上传到云存储，路径为 avatars/时间戳_随机字符.jpg
-          const cloudPath = `avatars/${Date.now()}_${Math.random().toString(36).slice(2, 8)}.jpg`;
-          const uploadRes = await wx.cloud.uploadFile({
-            cloudPath,
-            filePath: tempPath,
-          });
-          const fileID = uploadRes.fileID;
-          // 更新本地存储中的头像地址
-          const currentInfo = wx.getStorageSync('userInfo') || {};
-          currentInfo.avatarUrl = fileID;
-          wx.setStorageSync('userInfo', currentInfo);
-          this.setData({ avatarUrl: fileID });
+          const avatarUrl = await uploadAvatarIfNeeded(tempPath);
+          this.updateUserInfo({ avatarUrl });
           wx.hideLoading();
           wx.showToast({ title: '头像已更新', icon: 'success' });
         } catch (err) {
           wx.hideLoading();
-          console.error('头像上传失败', err);
+          console.error('change avatar failed:', err);
           wx.showToast({ title: '上传失败，请重试', icon: 'none' });
         }
       },
     });
   },
 
-  // ============================================================
-  // 修改昵称
-  // ============================================================
   editNickname() {
     wx.showModal({
       title: '修改昵称',
       content: ' ',
+      editable: true,
+      placeholderText: this.data.nickname || '输入新的昵称',
       confirmText: '确定',
-      editable: true,  // 可编辑的弹窗
-      placeholderText: this.data.nickname || '输入新昵称',
-      success: (r) => {
-        if (r.confirm && r.content.trim()) {
-          // 更新本地存储
-          const currentInfo = wx.getStorageSync('userInfo') || {};
-          currentInfo.nickname = r.content.trim();
-          wx.setStorageSync('userInfo', currentInfo);
-          this.setData({ nickname: r.content.trim() });
-          wx.showToast({ title: '昵称已更新', icon: 'success' });
+      success: (res) => {
+        const value = clean(res.content);
+        if (!res.confirm) return;
+        if (!value) {
+          wx.showToast({ title: '昵称不能为空', icon: 'none' });
+          return;
         }
+        this.updateUserInfo({ nickname: value });
+        wx.showToast({ title: '昵称已更新', icon: 'success' });
       },
     });
   },
 
-  // ============================================================
-  // 修改职位
-  // ============================================================
+  editRealName() {
+    wx.showModal({
+      title: '修改真实姓名',
+      content: ' ',
+      editable: true,
+      placeholderText: this.data.realName || '输入真实姓名',
+      confirmText: '确定',
+      success: (res) => {
+        const value = clean(res.content);
+        if (!res.confirm) return;
+        if (!value) {
+          wx.showToast({ title: '真实姓名不能为空', icon: 'none' });
+          return;
+        }
+        this.updateUserInfo({ realName: value });
+        wx.showToast({ title: '真实姓名已更新', icon: 'success' });
+      },
+    });
+  },
+
   editPosition() {
     wx.showModal({
       title: '修改职位',
       content: ' ',
-      confirmText: '确定',
       editable: true,
       placeholderText: this.data.position || '输入你的职位',
-      success: (r) => {
-        if (r.confirm && r.content.trim()) {
-          const val = r.content.trim();
-          const currentInfo = wx.getStorageSync('userInfo') || {};
-          currentInfo.position = val;
-          wx.setStorageSync('userInfo', currentInfo);
-          this.setData({ position: val });
-          wx.showToast({ title: '职位已更新', icon: 'success' });
-        } else if (r.confirm) {
+      confirmText: '确定',
+      success: (res) => {
+        const value = clean(res.content);
+        if (!res.confirm) return;
+        if (!value) {
           wx.showToast({ title: '职位不能为空', icon: 'none' });
+          return;
         }
+        this.updateUserInfo({ position: value });
+        wx.showToast({ title: '职位已更新', icon: 'success' });
       },
     });
   },
 
-  // ============================================================
-  // 修改区域（省市区）
-  // ============================================================
-
-  // showEditRegion：打开修改区域弹窗
   showEditRegion() {
     const userInfo = wx.getStorageSync('userInfo') || {};
+    const provinceList = this.data.editRegionList.length ? this.data.editRegionList : getProvinces();
     const province = userInfo.province || userInfo.region || '';
     const city = userInfo.city || '';
     const district = userInfo.district || '';
     const cityList = province ? getCities(province) : [];
     const districtList = city ? getDistricts(city) : [];
+
     this.setData({
       showEditRegion: true,
-      editRegionIndex: this.data.editRegionList.indexOf(province),
+      editRegionList: provinceList,
+      editRegionIndex: Math.max(provinceList.indexOf(province), 0),
       editRegionValue: province,
       editCityList: cityList,
-      editCityIndex: cityList.indexOf(city),
+      editCityIndex: Math.max(cityList.indexOf(city), 0),
       editCityValue: city,
       editDistrictList: districtList,
-      editDistrictIndex: districtList.indexOf(district),
+      editDistrictIndex: Math.max(districtList.indexOf(district), 0),
       editDistrictValue: district,
     });
   },
 
-  // 省份选择变化
   onEditRegionChange(e) {
-    const idx = parseInt(e.detail.value, 10);
-    const province = this.data.editRegionList[idx];
-    const cityList = getCities(province);
+    const index = Number(e.detail.value);
+    const province = this.data.editRegionList[index] || '';
+    const cityList = province ? getCities(province) : [];
     this.setData({
-      editRegionIndex: idx, editRegionValue: province,
-      editCityList: cityList, editCityIndex: -1, editCityValue: '',
-      editDistrictList: [], editDistrictIndex: -1, editDistrictValue: '',
+      editRegionIndex: index,
+      editRegionValue: province,
+      editCityList: cityList,
+      editCityIndex: 0,
+      editCityValue: '',
+      editDistrictList: [],
+      editDistrictIndex: 0,
+      editDistrictValue: '',
     });
   },
 
-  // 城市选择变化
+  onEditRegionTap() {
+    if (this.data.editRegionValue || this.data.editRegionList.length === 0) return;
+    const index = Math.max(this.data.editRegionIndex, 0);
+    const province = this.data.editRegionList[index] || '';
+    const cityList = province ? getCities(province) : [];
+    this.setData({
+      editRegionIndex: index,
+      editRegionValue: province,
+      editCityList: cityList,
+      editCityIndex: 0,
+      editCityValue: '',
+      editDistrictList: [],
+      editDistrictIndex: 0,
+      editDistrictValue: '',
+    });
+  },
+
   onEditCityChange(e) {
-    const idx = parseInt(e.detail.value, 10);
-    const city = this.data.editCityList[idx];
-    const districtList = getDistricts(city);
+    const index = Number(e.detail.value);
+    const city = this.data.editCityList[index] || '';
+    const districtList = city ? getDistricts(city) : [];
     this.setData({
-      editCityIndex: idx, editCityValue: city,
-      editDistrictList: districtList, editDistrictIndex: -1, editDistrictValue: '',
+      editCityIndex: index,
+      editCityValue: city,
+      editDistrictList: districtList,
+      editDistrictIndex: 0,
+      editDistrictValue: '',
     });
   },
 
-  // 区镇选择变化
+  onEditCityTap() {
+    if (this.data.editCityValue || this.data.editCityList.length === 0) return;
+    const index = Math.max(this.data.editCityIndex, 0);
+    const city = this.data.editCityList[index] || '';
+    const districtList = city ? getDistricts(city) : [];
+    this.setData({
+      editCityIndex: index,
+      editCityValue: city,
+      editDistrictList: districtList,
+      editDistrictIndex: 0,
+      editDistrictValue: '',
+    });
+  },
+
   onEditDistrictChange(e) {
-    const idx = parseInt(e.detail.value, 10);
+    const index = Number(e.detail.value);
     this.setData({
-      editDistrictIndex: idx,
-      editDistrictValue: this.data.editDistrictList[idx],
+      editDistrictIndex: index,
+      editDistrictValue: this.data.editDistrictList[index] || '',
     });
   },
 
-  // confirmEditRegion：保存区域修改
-  confirmEditRegion() {
-    const province = this.data.editRegionValue;
-    const city = this.data.editCityValue;
-    const district = this.data.editDistrictValue;
-    const currentInfo = wx.getStorageSync('userInfo') || {};
-    currentInfo.region = province;
-    currentInfo.province = province;
-    currentInfo.city = city;
-    currentInfo.district = district;
-    wx.setStorageSync('userInfo', currentInfo);
+  onEditDistrictTap() {
+    if (this.data.editDistrictValue || this.data.editDistrictList.length === 0) return;
+    const index = Math.max(this.data.editDistrictIndex, 0);
     this.setData({
-      region: province, province, city, district,
-      showEditRegion: false,
+      editDistrictIndex: index,
+      editDistrictValue: this.data.editDistrictList[index] || '',
     });
+  },
+
+  confirmEditRegion() {
+    const province = clean(this.data.editRegionValue);
+    const city = clean(this.data.editCityValue);
+    const district = clean(this.data.editDistrictValue);
+    this.updateUserInfo({
+      region: province,
+      province,
+      city,
+      district,
+    });
+    this.setData({ showEditRegion: false });
     wx.showToast({ title: province ? '区域已更新' : '区域已清除', icon: 'success' });
   },
 
-  // cancelEditRegion：取消区域修改
   cancelEditRegion() {
     this.setData({ showEditRegion: false });
   },
 
-  // ============================================================
-  // 退出登录
-  // ============================================================
   logout() {
     wx.showModal({
       title: '退出登录',
       content: '确定要退出当前账号吗？',
       confirmText: '退出',
-      confirmColor: '#e64340',   // 红色按钮
+      confirmColor: '#e64340',
       success: (res) => {
-        if (res.confirm) {
-          // 清除本地用户信息
-          wx.removeStorageSync('userInfo');
-          this.loadUserInfo();
-          wx.showToast({ title: '已退出', icon: 'success' });
-        }
+        if (!res.confirm) return;
+        wx.removeStorageSync('userInfo');
+        wx.removeStorageSync('_openid');
+        wx.setStorageSync('account_logged_out', true);
+        wx.removeStorageSync('auth_status');
+        wx.removeStorageSync('channels_cache');
+        wx.removeStorageSync('channels');
+        wx.removeStorageSync('whitelist_application_submitted');
+        this.clearAdminTasks();
+        this.loadUserInfo();
+        wx.showToast({ title: '已退出', icon: 'success' });
+        setTimeout(() => {
+          wx.switchTab({ url: '/pages/index/index' });
+        }, 500);
       },
     });
   },
 
-  // ============================================================
-  // 注销账号（永久删除）
-  // ============================================================
-
-  // showDeleteAccount：打开注销确认弹窗
   showDeleteAccount() {
     this.setData({ showDeleteAccount: true });
   },
 
-  // cancelDeleteAccount：取消注销
   cancelDeleteAccount() {
     this.setData({ showDeleteAccount: false });
   },
 
-  // confirmDeleteAccount：确认注销
-  // 调用云函数删除 users 和 whitelist_users 中的记录
   async confirmDeleteAccount() {
     wx.showModal({
       title: '注销账号',
-      content: '此操作不可恢复',     // 红色警告
+      content: '此操作不可恢复，确定注销账号吗？',
       confirmText: '确认注销',
       confirmColor: '#e64340',
       success: async (res) => {
-        if (res.confirm) {
-          try {
-            // 调用云函数执行注销
-            wx.showLoading({ title: '处理中...' });
-            await wx.cloud.callFunction({
-              name: 'channel',
-              data: { action: 'deleteAccount' },
-            });
-            wx.hideLoading();
-            // 清除所有本地数据
-            wx.removeStorageSync('userInfo');
-            wx.removeStorageSync('_openid');
-            wx.removeStorageSync('channels_cache');
-            wx.removeStorageSync('privacy_agreed');
-            this.setData({ showDeleteAccount: false });
-            wx.showToast({ title: '账号已注销', icon: 'success' });
-            // 刷新页面（显示未登录状态）
-            setTimeout(() => {
-              this.loadUserInfo();
-            }, 1500);
-          } catch (err) {
-            wx.hideLoading();
-            console.error('注销账号失败', err);
-            wx.showToast({ title: '注销失败，请重试', icon: 'none' });
-          }
+        if (!res.confirm) return;
+        try {
+          wx.showLoading({ title: '处理中...' });
+          await wx.cloud.callFunction({
+            name: 'channel',
+            data: { action: 'deleteAccount' },
+          });
+          wx.hideLoading();
+          wx.removeStorageSync('userInfo');
+          wx.removeStorageSync('_openid');
+          wx.setStorageSync('account_logged_out', true);
+          wx.removeStorageSync('auth_status');
+          wx.removeStorageSync('channels_cache');
+          wx.removeStorageSync('channels');
+          wx.removeStorageSync('whitelist_application_submitted');
+          wx.removeStorageSync('privacy_agreed');
+          this.clearAdminTasks();
+          this.setData({ showDeleteAccount: false });
+          wx.showToast({ title: '账号已注销', icon: 'success' });
+          setTimeout(() => this.loadUserInfo(), 1500);
+        } catch (err) {
+          wx.hideLoading();
+          console.error('delete account failed:', err);
+          wx.showToast({ title: '注销失败，请重试', icon: 'none' });
         }
       },
     });
   },
 
-  // ============================================================
-  // 页面跳转
-  // ============================================================
   goToSettings() {
     wx.navigateTo({ url: '/pages/settings/settings' });
   },
+
   goToAbout() {
     wx.navigateTo({ url: '/pages/about/about' });
   },

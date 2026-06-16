@@ -1,0 +1,147 @@
+<view class="page">
+  <view wx:if="{{loading}}" class="state">
+    <text class="state-title">加载中</text>
+  </view>
+
+  <view wx:elif="{{!isAdmin}}" class="state">
+    <text class="state-title">无权限</text>
+    <text class="state-desc">{{applicationListError}}</text>
+  </view>
+
+  <view wx:else>
+    <view class="toolbar">
+      <view class="toolbar-title">
+        <text class="page-title">授权申请</text>
+        <text class="page-desc">集中处理成员加入授权名单的审批</text>
+      </view>
+      <view class="search-row">
+        <input class="search-input" placeholder="搜索手机号、姓名、区域、登录方式、原因" value="{{searchText}}" bindinput="onSearchInput" />
+        <button wx:if="{{searchText}}" class="clear-btn" bindtap="clearSearch">清空</button>
+      </view>
+    </view>
+
+    <scroll-view class="tabs" scroll-x enhanced show-scrollbar="{{false}}">
+      <view
+        wx:for="{{tabs}}"
+        wx:key="key"
+        class="tab {{statusFilter === item.key ? 'tab-active' : ''}}"
+        data-key="{{item.key}}"
+        bindtap="onTabTap"
+      >
+        <text class="tab-text">{{item.text}}</text>
+        <text class="tab-count">{{item.count}}</text>
+      </view>
+    </scroll-view>
+
+    <view wx:if="{{applicationListError}}" class="error-tip">{{applicationListError}}</view>
+
+    <view wx:if="{{!applicationListError && visibleApplications.length === 0}}" class="empty">
+      <text class="empty-title">暂无申请</text>
+      <text class="empty-desc">切换筛选或搜索其他关键词查看历史记录</text>
+    </view>
+
+    <view class="application-list">
+      <view
+        wx:for="{{visibleApplications}}"
+        wx:key="_id"
+        class="application-card"
+        data-id="{{item._id}}"
+        bindtap="openDetail"
+      >
+        <view class="card-head">
+          <view class="card-title">
+            <text class="phone">{{item._displayPhone}}</text>
+            <text class="status status-{{item.status}}">{{item._statusText}}</text>
+          </view>
+          <text class="updated">{{item._updatedAt || item._createdAt}}</text>
+        </view>
+        <view class="identity-tags">
+          <text class="identity-tag">{{item._loginMethodText}}</text>
+          <text class="identity-tag">{{item._grantModeText}}</text>
+          <text class="identity-tag">{{item._phoneVerifiedText}}</text>
+          <text wx:if="{{item.phone}}" class="identity-tag">{{item._phoneText}}</text>
+        </view>
+        <view class="profile-line">
+          <text>{{item._profileLine}}</text>
+        </view>
+        <text class="reason">{{item._reasonText}}</text>
+        <view class="card-foot">
+          <text class="openid">{{item.openid || '无 openid'}}</text>
+          <view wx:if="{{item.status === 'pending'}}" class="actions">
+            <button class="mini-btn primary" data-id="{{item._id}}" catchtap="approveApplication">通过</button>
+            <button class="mini-btn danger" data-id="{{item._id}}" catchtap="rejectApplication">驳回</button>
+          </view>
+          <text wx:else class="reviewed">{{item._reviewedAt || '未记录审批时间'}}</text>
+        </view>
+      </view>
+    </view>
+  </view>
+
+  <view wx:if="{{showDetail && detail}}" class="modal-mask" bindtap="closeDetail">
+    <view class="detail-panel" catchtap="noop">
+      <view class="detail-head">
+        <view>
+          <text class="detail-title">{{detail._displayPhone}}</text>
+          <text class="detail-subtitle">{{detail._statusText}} · {{detail._loginMethodText}}</text>
+        </view>
+        <button class="close-btn" bindtap="closeDetail">关闭</button>
+      </view>
+
+      <view class="detail-grid">
+        <view class="detail-row">
+          <text class="detail-label">登录方式</text>
+          <text class="detail-value">{{detail._loginMethodText}}</text>
+        </view>
+        <view class="detail-row">
+          <text class="detail-label">授权方式</text>
+          <text class="detail-value">{{detail._grantModeText}}</text>
+        </view>
+        <view class="detail-row">
+          <text class="detail-label">手机号</text>
+          <text class="detail-value">{{detail._phoneText}}（{{detail._phoneVerifiedText}}）</text>
+        </view>
+        <view class="detail-row">
+          <text class="detail-label">姓名</text>
+          <text class="detail-value">{{detail.realName || detail.nickname || '未填写'}}</text>
+        </view>
+        <view class="detail-row">
+          <text class="detail-label">职位</text>
+          <text class="detail-value">{{detail.position || '未填写'}}</text>
+        </view>
+        <view class="detail-row">
+          <text class="detail-label">区域</text>
+          <text class="detail-value">{{detail._regionText}}</text>
+        </view>
+        <view class="detail-row">
+          <text class="detail-label">提交时间</text>
+          <text class="detail-value">{{detail._createdAt || '未记录'}}</text>
+        </view>
+        <view class="detail-row">
+          <text class="detail-label">更新时间</text>
+          <text class="detail-value">{{detail._updatedAt || '未记录'}}</text>
+        </view>
+        <view class="detail-row">
+          <text class="detail-label">审批时间</text>
+          <text class="detail-value">{{detail._reviewedAt || '未审批'}}</text>
+        </view>
+        <view class="detail-row full">
+          <text class="detail-label">OPENID</text>
+          <text class="detail-value mono">{{detail.openid || '无'}}</text>
+        </view>
+        <view class="detail-row full">
+          <text class="detail-label">申请理由</text>
+          <text class="detail-value reason-detail">{{detail._reasonText}}</text>
+        </view>
+        <view wx:if="{{detail.rejectReason}}" class="detail-row full">
+          <text class="detail-label">处理说明</text>
+          <text class="detail-value">{{detail.rejectReason}}</text>
+        </view>
+      </view>
+
+      <view wx:if="{{detail.status === 'pending'}}" class="detail-actions">
+        <button class="detail-btn primary" data-id="{{detail._id}}" bindtap="approveApplication">通过申请</button>
+        <button class="detail-btn danger" data-id="{{detail._id}}" bindtap="rejectApplication">驳回申请</button>
+      </view>
+    </view>
+  </view>
+</view>

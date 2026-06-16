@@ -4,7 +4,36 @@
 // ============================================================
 
 const { getProvinces, getCities, getDistricts } = require('../../utils/regions');
-const { getUserId, getAllChannels, checkAuth, getMyNickname, processData, getSettings } = require('../../utils/channel-service');
+const {
+  getUserId,
+  getChannelsPage,
+  getFilterOptions,
+  checkAuth,
+  hasAppDataAccess,
+  hasTeamDataAccess,
+  getMyNickname,
+  processData,
+  getSettings,
+  getHealthCertFileMeta,
+  requireActiveSession,
+} = require('../../utils/channel-service');
+const { refreshAdminTaskSummary } = require('../../utils/admin-tasks');
+
+const HEALTH_CERT_ALLOWED_EXTS = ['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'heic', 'pdf', 'doc', 'docx'];
+const HEALTH_CERT_IMAGE_EXTS = ['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'heic'];
+const HEALTH_CERT_OPEN_DOC_EXTS = ['pdf', 'doc', 'docx'];
+const HEALTH_CERT_MAX_SIZE = 20 * 1024 * 1024;
+
+function getFileExt(value) {
+  const text = String(value || '').split('?')[0];
+  const match = text.match(/\.([a-zA-Z0-9]+)$/);
+  return match ? match[1].toLowerCase() : '';
+}
+
+function sanitizeFileName(name, fallbackExt) {
+  const fallback = `健康证材料${fallbackExt ? `.${fallbackExt}` : ''}`;
+  return String(name || fallback).replace(/[\\/:*?"<>|]/g, '_');
+}
 
 Page({
   data: {
@@ -26,7 +55,7 @@ Page({
     districtFilterSearchText: '',
     sortIndex: 0,
     sortOptions: ['序号升序', '序号降序', '省份A-Z', '省份Z-A'],
-    tagOptions: ['全部', '⚫ 黑名单', '⭐ 优质临促', '✅ 在岗'],
+    tagOptions: ['全部', '⚫ 风险标记', '⭐ 优质临促', '✅ 在岗'],
     selectedTag: '',
     selectedHired: false,
     selectedAgeMin: '',
@@ -35,6 +64,11 @@ Page({
     selectedKaTags: [],
     loading: true,
     refreshing: false,
+    page: 1,
+    pageSize: 50,
+    total: 0,
+    hasMore: false,
+    loadingMore: false,
 
     quickTags: [
       '知识工作者，销售技巧熟练',
@@ -60,10 +94,12 @@ Page({
     canAdd: true,
     canEdit: true,
     canDelete: true,
+    canComment: true,
     canPromoter: true,
     canReview: true,
+    canBatchDelete: false,
 
-    // 个人模式提示（非授权用户只看自己添加的数据）
+    // 未授权提示
     showOwnScopeHint: false,
 
     // 健康证审核
@@ -102,6 +138,40 @@ Page({
   },
 
   async onShow() {
+    if (!requireActiveSession('请先登录后再管理')) {
+      this._skipNextOnShowRefresh = false;
+      this.setData({
+        currentUserId: '',
+        userRole: 'normal',
+        canAdd: false,
+        canEdit: false,
+        canDelete: false,
+        canComment: false,
+        canPromoter: false,
+        canReview: false,
+        canBatchDelete: false,
+        allData: [],
+        groupedData: [],
+        loading: false,
+        batchMode: false,
+        selectedIds: {},
+        selectedCount: 0,
+        hireModal: false,
+        unhireModal: false,
+        reviewModal: false,
+        reviewRecord: null,
+        reviewCertUrl: '',
+        rejectReason: '',
+        showOwnScopeHint: false,
+      });
+      return;
+    }
+
+    if (this._skipNextOnShowRefresh) {
+      this._skipNextOnShowRefresh = false;
+      return;
+    }
+
     this.setData({
       currentUserId: await getUserId(),
       showOwnScopeHint: false,
@@ -117,92 +187,180 @@ Page({
         canAdd: settings.canAdd,
         canEdit: settings.canEdit,
         canDelete: settings.canDelete,
+        canComment: true,
         canPromoter: settings.canPromoter,
         canReview: settings.canReview,
+        canBatchDelete: settings.canDelete,
       });
       this.fetchData();
       return;
     }
 
     // Viewer（白名单用户）：完整操作权限，看到全部数据
-    if (auth.isViewer) {
+    if (auth.isViewer || hasTeamDataAccess(auth)) {
       const settings = getSettings();
       this.setData({
         userRole: 'viewer',
         canAdd: settings.canAdd,
         canEdit: settings.canEdit,
         canDelete: settings.canDelete,
+        canComment: true,
         canPromoter: settings.canPromoter,
-        canReview: settings.canReview,
+        canReview: false,
+        canBatchDelete: false,
+        batchMode: false,
+        selectedIds: {},
+        selectedCount: 0,
+        reviewModal: false,
+        reviewRecord: null,
+        reviewCertUrl: '',
+        rejectReason: '',
       });
       this.fetchData();
       return;
     }
 
-    // 普通用户：正常使用，但后端只返回自己添加的记录
-    const settings = getSettings();
+    // 已授权的普通用户：个人数据模式，只看和管理自己创建的数据
+    if (hasAppDataAccess(auth)) {
+      const settings = getSettings();
+      this.setData({
+        userRole: 'member',
+        canAdd: settings.canAdd,
+        canEdit: settings.canEdit,
+        canDelete: settings.canDelete,
+        canComment: true,
+        canPromoter: false,
+        canReview: false,
+        canBatchDelete: false,
+        showOwnScopeHint: true,
+        batchMode: false,
+        selectedIds: {},
+        selectedCount: 0,
+        hireModal: false,
+        hireRecord: null,
+        unhireModal: false,
+        unhireRecord: null,
+        reviewModal: false,
+        reviewRecord: null,
+        reviewCertUrl: '',
+        rejectReason: '',
+      });
+      this.fetchData();
+      return;
+    }
+
+    // 未登录/未授权：不能进入业务数据
     this.setData({
       userRole: 'normal',
-      canAdd: settings.canAdd,
-      canEdit: settings.canEdit,
-      canDelete: settings.canDelete,
-      canPromoter: settings.canPromoter,
+      canAdd: false,
+      canEdit: false,
+      canDelete: false,
+      canComment: false,
+      canPromoter: false,
       canReview: false,           // 普通用户不能审核健康证
-      showOwnScopeHint: true,     // 在顶部显示提示条
+      canBatchDelete: false,
+      showOwnScopeHint: false,
+      allData: [],
+      groupedData: [],
+      total: 0,
+      hasMore: false,
+      loading: false,
+      batchMode: false,
+      selectedIds: {},
+      selectedCount: 0,
+      hireModal: false,
+      hireRecord: null,
+      unhireModal: false,
+      unhireRecord: null,
+      reviewModal: false,
+      reviewRecord: null,
+      reviewCertUrl: '',
+      rejectReason: '',
     });
-    this.fetchData();
+    wx.showToast({ title: '请先登录并申请授权', icon: 'none' });
   },
 
 
-  async fetchData() {
-    this.setData({ loading: true });
+  buildListParams() {
+    return {
+      searchText: this.data.searchText,
+      selectedTag: this.data.selectedTag,
+      selectedHired: this.data.selectedHired,
+      province: this.data.selectedProvince,
+      city: this.data.selectedCity,
+      district: this.data.selectedDistrict,
+      street: this.data.selectedStreet,
+      ageMin: this.data.selectedAgeMin,
+      ageMax: this.data.selectedAgeMax,
+      kaTags: this.data.selectedKaTags,
+      sortIndex: this.data.sortIndex,
+    };
+  },
 
-    let channels = await getAllChannels();
+  async refreshFilterOptions() {
+    const result = await getFilterOptions();
+    this.setData({ allKaTags: result.kaTags || [] });
+  },
 
-    if (channels.length === 0) {
-      const localData = wx.getStorageSync('channels') || [];
-      if (localData.length > 0) {
-        wx.showLoading({ title: '正在迁移数据...' });
-        try {
-          await wx.cloud.callFunction({
-            name: 'channel',
-            data: { action: 'migrate', data: { records: localData } },
-          });
-          channels = await getAllChannels();
-        } catch (err) {
-          console.error('迁移失败', err);
-        }
-        wx.hideLoading();
-      }
+  mergeRecords(oldList, newList) {
+    const map = new Map();
+    oldList.forEach((item) => map.set(item.id, item));
+    newList.forEach((item) => map.set(item.id, item));
+    return Array.from(map.values());
+  },
+
+  async fetchData(options = {}) {
+    if (!['admin', 'viewer', 'member'].includes(this.data.userRole)) {
+      this.setData({
+        allData: [],
+        groupedData: [],
+        loading: false,
+        loadingMore: false,
+        hasMore: false,
+        total: 0,
+      });
+      return;
     }
 
+    const append = !!options.append;
+    if (append) {
+      if (this.data.loadingMore || !this.data.hasMore) return;
+      this.setData({ loadingMore: true });
+    } else {
+      this.setData({
+        loading: true,
+        page: 1,
+        total: 0,
+        hasMore: false,
+        loadingMore: false,
+        selectedIds: {},
+        selectedCount: 0,
+      });
+    }
+
+    const page = append ? this.data.page + 1 : 1;
+    const result = await getChannelsPage({
+      ...this.buildListParams(),
+      page,
+      pageSize: this.data.pageSize,
+    });
+    const channels = result.data || [];
+    const nextData = append ? this.mergeRecords(this.data.allData, channels) : channels;
     const provinces = ['全部省份', ...getProvinces()];
 
-    // 收集所有卖场经验标签
-    const kaTagSet = new Set();
-    channels.forEach((item) => {
-      const tags = Array.isArray(item.kaTags) ? item.kaTags : [];
-      tags.forEach((t) => { if (t) kaTagSet.add(t); });
-    });
-    const allKaTags = Array.from(kaTagSet).sort();
-
     this.setData({
-      allData: channels,
+      allData: nextData,
       provinces,
-      displayProvinces: provinces,
-      allKaTags,
-      provinceFilterSearchText: '',
-      selectedProvince: '全部省份',
-      selectedCity: '全部城市',
-      selectedDistrict: '全部区镇',
-      selectedStreet: '',
-      cities: ['全部城市'],
-      districts: ['全部区镇'],
-      displayCities: ['全部城市'],
-      displayDistricts: ['全部区镇'],
+      displayProvinces: this.data.provinceFilterSearchText
+        ? provinces.filter(p => p.indexOf(this.data.provinceFilterSearchText) !== -1)
+        : provinces,
+      page: result.page || page,
+      total: result.total || 0,
+      hasMore: !!result.hasMore,
     });
+    if (!append) this.refreshFilterOptions();
     this.runProcessData();
-    this.setData({ loading: false });
+    this.setData({ loading: false, loadingMore: false });
   },
 
   runProcessData() {
@@ -223,13 +381,14 @@ Page({
       currentUserId: this.data.currentUserId,
     });
     const count = groups.reduce((sum, g) => sum + g.items.length, 0);
-    this.setData({ groupedData: groups, resultCount: count });
+    const resultCount = this.data.total || count;
+    this.setData({ groupedData: groups, resultCount });
   },
 
   // 搜索按钮点击：给用户反馈，自动滚动到结果
-  doSearch() {
+  async doSearch() {
     this.setData({ searching: true, scrollToView: '' });
-    this.runProcessData();
+    await this.fetchData();
     // 滚动到列表顶部（展示结果第一条）
     this.setData({ scrollToView: 'result-anchor' });
     setTimeout(() => {
@@ -255,11 +414,20 @@ Page({
   },
 
   async refreshData() {
-    // 清除缓存，确保拿到最新数据
-    wx.removeStorageSync('channels_cache');
-    const channels = await getAllChannels();
-    this.setData({ allData: channels });
-    this.runProcessData();
+    if (!requireActiveSession('请先登录后再刷新')) {
+      this.setData({ allData: [], groupedData: [], loading: false });
+      return;
+    }
+    if (!['admin', 'viewer', 'member'].includes(this.data.userRole)) {
+      this.setData({ allData: [], groupedData: [], loading: false });
+      return;
+    }
+
+    await this.fetchData();
+  },
+
+  loadMoreData() {
+    this.fetchData({ append: true });
   },
 
   async onPullDownRefresh() {
@@ -288,7 +456,7 @@ Page({
 
     if (this.data._searchTimer) clearTimeout(this.data._searchTimer);
     this.data._searchTimer = setTimeout(() => {
-      this.runProcessData();
+      this.fetchData();
     }, 300);
   },
 
@@ -319,7 +487,7 @@ Page({
         districtFilterSearchText: '',
       });
     }
-    this.runProcessData();
+    this.fetchData();
   },
 
   onCityFilterSearch(e) {
@@ -343,7 +511,7 @@ Page({
         districtFilterSearchText: '',
       });
     }
-    this.runProcessData();
+    this.fetchData();
   },
 
   onDistrictFilterSearch(e) {
@@ -355,7 +523,7 @@ Page({
   onDistrictSelect(e) {
     const district = e.currentTarget.dataset.value;
     this.setData({ selectedDistrict: district, selectedStreet: '' });
-    this.runProcessData();
+    this.fetchData();
   },
 
   onStreetInput(e) {
@@ -363,13 +531,13 @@ Page({
     this.setData({ selectedStreet: value });
     if (this.data._searchTimer) clearTimeout(this.data._searchTimer);
     this.data._searchTimer = setTimeout(() => {
-      this.runProcessData();
+      this.fetchData();
     }, 300);
   },
 
   onSortTabTap(e) {
     this.setData({ sortIndex: parseInt(e.currentTarget.dataset.index, 10) });
-    this.runProcessData();
+    this.fetchData();
   },
 
   // ==================== 内部标注筛选 ====================
@@ -382,7 +550,7 @@ Page({
       selectedTag: tag,
       selectedHired: tag === 'hired',
     });
-    this.runProcessData();
+    this.fetchData();
   },
 
   // ==================== 年龄范围筛选 ====================
@@ -390,13 +558,13 @@ Page({
   onAgeMinInput(e) {
     this.setData({ selectedAgeMin: e.detail.value });
     if (this.data._searchTimer) clearTimeout(this.data._searchTimer);
-    this.data._searchTimer = setTimeout(() => this.runProcessData(), 300);
+    this.data._searchTimer = setTimeout(() => this.fetchData(), 300);
   },
 
   onAgeMaxInput(e) {
     this.setData({ selectedAgeMax: e.detail.value });
     if (this.data._searchTimer) clearTimeout(this.data._searchTimer);
-    this.data._searchTimer = setTimeout(() => this.runProcessData(), 300);
+    this.data._searchTimer = setTimeout(() => this.fetchData(), 300);
   },
 
   // ==================== 卖场经验筛选 ====================
@@ -411,7 +579,7 @@ Page({
       selected.push(tag);
     }
     this.setData({ selectedKaTags: selected });
-    this.runProcessData();
+    this.fetchData();
   },
 
   // ==================== 每卡片操作 ====================
@@ -433,11 +601,23 @@ Page({
   },
 
   editItem(e) {
+    if (!requireActiveSession('请先登录后再编辑')) return;
+    if (!this.data.canEdit) {
+      wx.showToast({ title: '无编辑权限', icon: 'none' });
+      return;
+    }
+
     const id = Number(e.currentTarget.dataset.id);
     wx.navigateTo({ url: `/pages/add/add?id=${id}` });
   },
 
   goToAdd() {
+    if (!requireActiveSession('请先登录后再添加')) return;
+    if (!this.data.canAdd) {
+      wx.showToast({ title: '无新增权限', icon: 'none' });
+      return;
+    }
+
     wx.navigateTo({ url: '/pages/add/add' });
   },
 
@@ -449,12 +629,17 @@ Page({
 
   getHireIdentity() {
     const userInfo = wx.getStorageSync('userInfo') || {};
-    const parts = [userInfo.province, userInfo.city, userInfo.position, userInfo.nickname].filter(Boolean);
+    const parts = [userInfo.province, userInfo.city, userInfo.position, userInfo.nickname || userInfo.wechatNickname].filter(Boolean);
     return parts.join(' · ') || '未知用户';
   },
 
   // 打开聘用弹窗 — 让用户选择聘用时间区段
   openHireModal(e) {
+    if (!this.data.canPromoter) {
+      wx.showToast({ title: '无促销员管理权限', icon: 'none' });
+      return;
+    }
+
     const id = Number(e.currentTarget.dataset.id);
     const record = this.data.allData.find(item => item.id === id);
     if (!record) return;
@@ -522,6 +707,12 @@ Page({
 
   // 确认聘用（带时间区段提交）
   async confirmHire() {
+    if (!requireActiveSession('请先登录后再聘用')) return;
+    if (!this.data.canPromoter) {
+      wx.showToast({ title: '无促销员管理权限', icon: 'none' });
+      return;
+    }
+
     const record = this.data.hireRecord;
     const hireStartDate = this.data.hireStartDate;
     const hireEndDate = this.data.hireEndDate;
@@ -567,6 +758,11 @@ Page({
   },
 
   openUnhireModal(e) {
+    if (!this.data.canPromoter) {
+      wx.showToast({ title: '无促销员管理权限', icon: 'none' });
+      return;
+    }
+
     const id = Number(e.currentTarget.dataset.id);
     const record = this.data.allData.find(item => item.id === id);
     this.setData({ unhireModal: true, unhireRecord: record, unhireComment: '' });
@@ -581,10 +777,16 @@ Page({
   },
 
   async confirmUnhire() {
+    if (!requireActiveSession('请先登录后再解聘')) return;
+    if (!this.data.canPromoter) {
+      wx.showToast({ title: '无促销员管理权限', icon: 'none' });
+      return;
+    }
+
     const record = this.data.unhireRecord;
     const comment = this.data.unhireComment.trim();
     if (!record || !comment) {
-      wx.showToast({ title: '请填写解聘评价', icon: 'none' });
+      wx.showToast({ title: '请填写解聘备注', icon: 'none' });
       return;
     }
 
@@ -611,6 +813,12 @@ Page({
   },
 
   async deleteSingle(e) {
+    if (!requireActiveSession('请先登录后再删除')) return;
+    if (!this.data.canDelete) {
+      wx.showToast({ title: '无删除权限', icon: 'none' });
+      return;
+    }
+
     const id = Number(e.currentTarget.dataset.id);
     const record = this.data.allData.find(item => item.id === id);
     if (!record) return;
@@ -641,70 +849,299 @@ Page({
   // 健康证
   // ============================================================
 
-  // 上传健康证
-  async uploadHealthCert(e) {
-    const id = Number(e.currentTarget.dataset.id);
+  uploadHealthCert(e) {
+    if (!requireActiveSession('请先登录后再上传')) return;
 
+    const id = Number(e.currentTarget.dataset.id);
+    if (!id) {
+      wx.showToast({ title: '记录ID无效', icon: 'none' });
+      return;
+    }
+
+    wx.showActionSheet({
+      itemList: ['拍照或相册图片', '选择文件'],
+      success: (res) => {
+        if (res.tapIndex === 0) this.chooseHealthCertImage(id);
+        if (res.tapIndex === 1) this.chooseHealthCertFile(id);
+      },
+    });
+  },
+
+  chooseHealthCertImage(id) {
     wx.chooseMedia({
       count: 1,
       mediaType: ['image'],
       sourceType: ['album', 'camera'],
+      success: (res) => {
+        const tempFile = (res.tempFiles || [])[0];
+        this.uploadHealthCertFile(id, {
+          filePath: tempFile && tempFile.tempFilePath,
+          fileName: `健康证_${Date.now()}.jpg`,
+          fileSize: tempFile && tempFile.size,
+          fallbackExt: 'jpg',
+        });
+      },
+    });
+  },
+
+  chooseHealthCertFile(id) {
+    wx.chooseMessageFile({
+      count: 1,
+      type: 'file',
+      extension: HEALTH_CERT_ALLOWED_EXTS,
+      success: (res) => {
+        const tempFile = (res.tempFiles || [])[0];
+        this.uploadHealthCertFile(id, {
+          filePath: tempFile && tempFile.path,
+          fileName: tempFile && tempFile.name,
+          fileSize: tempFile && tempFile.size,
+        });
+      },
+    });
+  },
+
+  buildHealthCertFile(file) {
+    const filePath = file.filePath || '';
+    const rawExt = getFileExt(file.fileName) || getFileExt(filePath) || file.fallbackExt || '';
+    const fileExt = rawExt.toLowerCase();
+    const fileName = sanitizeFileName(file.fileName || `健康证材料.${fileExt || 'jpg'}`, fileExt);
+    const fileType = HEALTH_CERT_IMAGE_EXTS.includes(fileExt) ? 'image' : 'document';
+
+    return {
+      filePath,
+      fileName,
+      fileExt,
+      fileType,
+      fileSize: Number(file.fileSize || 0),
+    };
+  },
+
+  async uploadHealthCertFile(id, file) {
+    if (!requireActiveSession('请先登录后再上传')) return;
+
+    const record = this.data.allData.find(item => item.id === id);
+    if (!record) {
+      wx.showToast({ title: '记录不存在', icon: 'none' });
+      return;
+    }
+
+    const certFile = this.buildHealthCertFile(file || {});
+    if (!certFile.filePath) {
+      wx.showToast({ title: '未选择文件', icon: 'none' });
+      return;
+    }
+    if (!certFile.fileExt || !HEALTH_CERT_ALLOWED_EXTS.includes(certFile.fileExt)) {
+      wx.showModal({
+        title: '文件格式不支持',
+        content: '健康证支持 JPG、PNG、PDF、Word 文件，请重新选择。',
+        showCancel: false,
+      });
+      return;
+    }
+    if (certFile.fileSize > HEALTH_CERT_MAX_SIZE) {
+      wx.showModal({
+        title: '文件过大',
+        content: '健康证文件不能超过 20MB，请压缩后重新上传。',
+        showCancel: false,
+      });
+      return;
+    }
+
+    wx.showLoading({ title: '上传中...' });
+
+    try {
+      const cloudPath = `healthcerts/${id}_${Date.now()}.${certFile.fileExt}`;
+      const uploadRes = await wx.cloud.uploadFile({
+        cloudPath,
+        filePath: certFile.filePath,
+      });
+
+      const cfRes = await wx.cloud.callFunction({
+        name: 'channel',
+        data: {
+          action: 'healthCertUpload',
+          data: {
+            id,
+            fileId: uploadRes.fileID,
+            fileName: certFile.fileName,
+            fileType: certFile.fileType,
+            fileExt: certFile.fileExt,
+            fileSize: certFile.fileSize,
+          },
+        },
+      });
+
+      wx.hideLoading();
+
+      const result = cfRes.result || {};
+      if (result.success) {
+        const healthCert = result.healthCert || {
+          status: result.status || (this.data.userRole === 'admin' ? 'approved' : 'pending'),
+          fileId: uploadRes.fileID,
+          ...certFile,
+          uploaderId: this.data.currentUserId,
+          uploadTime: Date.now(),
+        };
+        this.applyHealthCertUpdate(id, healthCert);
+        wx.showToast({
+          title: result.message || (healthCert.status === 'approved' ? '已上传并认证' : '已提交审核'),
+          icon: 'success',
+        });
+      } else {
+        wx.showToast({ title: result.message || '上传失败', icon: 'none' });
+      }
+    } catch (err) {
+      wx.hideLoading();
+      console.error('上传健康证失败', err);
+      wx.showToast({ title: '上传失败，请重试', icon: 'none' });
+    }
+  },
+
+  decorateHealthCertRecord(record) {
+    const meta = getHealthCertFileMeta(record && record.healthCert);
+    return {
+      ...record,
+      _healthCertFileName: meta.fileName,
+      _healthCertFileExt: meta.fileExt,
+      _healthCertFileType: meta.fileType,
+      _healthCertFileSizeText: meta.fileSizeText,
+      _healthCertIsImage: meta.isImage,
+    };
+  },
+
+  applyHealthCertUpdate(id, healthCert) {
+    const allData = this.data.allData.map(item => (
+      item.id === id ? { ...item, healthCert } : item
+    ));
+    const reviewRecord = this.data.reviewRecord && this.data.reviewRecord.id === id
+      ? this.decorateHealthCertRecord({ ...this.data.reviewRecord, healthCert })
+      : this.data.reviewRecord;
+
+    this.setData({
+      allData,
+      reviewRecord,
+      reviewCertUrl: reviewRecord && reviewRecord.healthCert ? reviewRecord.healthCert.fileId || '' : this.data.reviewCertUrl,
+    });
+    this.runProcessData();
+  },
+
+  deleteHealthCert(e) {
+    if (!requireActiveSession('请先登录后再删除')) return;
+
+    const id = Number(e.currentTarget.dataset.id);
+    const record = this.data.allData.find(item => item.id === id);
+    if (!record || !record.healthCert || !record.healthCert.fileId) {
+      wx.showToast({ title: '健康证文件不存在', icon: 'none' });
+      return;
+    }
+
+    wx.showModal({
+      title: '删除健康证',
+      content: '确定删除这份健康证材料吗？删除后可重新上传。',
+      confirmText: '删除',
+      confirmColor: '#e64340',
       success: async (res) => {
-        const tempFilePath = res.tempFiles[0].tempFilePath;
-        wx.showLoading({ title: '上传中...' });
+        if (!res.confirm) return;
 
+        wx.showLoading({ title: '删除中...' });
         try {
-          const suffix = tempFilePath.match(/\.\w+$/)?.[0] || '.jpg';
-          const cloudPath = `healthcerts/${id}_${Date.now()}${suffix}`;
-
-          const uploadRes = await wx.cloud.uploadFile({
-            cloudPath,
-            filePath: tempFilePath,
-          });
-
-          const cfRes = await wx.cloud.callFunction({
+          const result = await wx.cloud.callFunction({
             name: 'channel',
-            data: {
-              action: 'healthCertUpload',
-              data: { id, fileId: uploadRes.fileID },
-            },
+            data: { action: 'healthCertDelete', data: { id } },
           });
-
           wx.hideLoading();
 
-          if (cfRes.result && cfRes.result.success) {
-            wx.showToast({ title: '已提交审核', icon: 'success' });
-            this.refreshData();
+          const payload = result.result || {};
+          if (payload.success) {
+            this.applyHealthCertUpdate(id, payload.healthCert || { status: 'none' });
+            wx.showToast({ title: '已删除', icon: 'success' });
+            if (this.data.userRole === 'admin' && record.healthCert.status === 'pending') {
+              await refreshAdminTaskSummary({ confirmedAdmin: true });
+            }
           } else {
-            wx.showToast({ title: cfRes.result?.message || '上传失败', icon: 'none' });
+            wx.showToast({ title: payload.message || '删除失败', icon: 'none' });
           }
         } catch (err) {
           wx.hideLoading();
-          console.error('上传健康证失败', err);
-          wx.showToast({ title: '上传失败，请重试', icon: 'none' });
+          wx.showToast({ title: '删除失败', icon: 'none' });
         }
       },
     });
   },
 
-  // 查看健康证大图
   viewHealthCert(e) {
-    const fileId = e.currentTarget.dataset.fileid;
-    wx.previewImage({
-      urls: [fileId],
-      showmenu: true,
+    if (!requireActiveSession('请先登录后再查看')) return;
+
+    const data = e.currentTarget.dataset || {};
+    const fileId = data.fileid;
+    const fileName = data.filename || '';
+    const fileExt = (data.fileext || getFileExt(fileName) || getFileExt(fileId)).toLowerCase();
+    const isImage = data.isimage === true || data.isimage === 'true' || HEALTH_CERT_IMAGE_EXTS.includes(fileExt);
+
+    if (!fileId) {
+      wx.showToast({ title: '健康证文件不存在', icon: 'none' });
+      return;
+    }
+
+    if (isImage) {
+      this._skipNextOnShowRefresh = true;
+      wx.previewImage({
+        current: fileId,
+        urls: [fileId],
+        showmenu: true,
+        fail: () => {
+          this._skipNextOnShowRefresh = false;
+        },
+      });
+      return;
+    }
+
+    wx.showLoading({ title: '打开中...' });
+    wx.cloud.downloadFile({
+      fileID: fileId,
+      success: (res) => {
+        wx.hideLoading();
+        this._skipNextOnShowRefresh = true;
+        const options = {
+          filePath: res.tempFilePath,
+          showMenu: true,
+          fail: () => {
+            this._skipNextOnShowRefresh = false;
+            wx.showModal({
+              title: '无法打开文件',
+              content: '当前微信版本可能不支持该文件格式，请换成 PDF 或图片后再上传。',
+              showCancel: false,
+            });
+          },
+        };
+        if (HEALTH_CERT_OPEN_DOC_EXTS.includes(fileExt)) {
+          options.fileType = fileExt;
+        }
+        this._skipNextOnShowRefresh = true;
+        wx.openDocument(options);
+      },
+      fail: () => {
+        wx.hideLoading();
+        wx.showToast({ title: '文件下载失败', icon: 'none' });
+      },
     });
   },
 
   // 打开审核弹窗
   openReview(e) {
+    if (!requireActiveSession('请先登录后再审核')) return;
+    if (!this.data.canReview) {
+      wx.showToast({ title: '无审核权限', icon: 'none' });
+      return;
+    }
+
     const id = Number(e.currentTarget.dataset.id);
     const record = this.data.allData.find(item => item.id === id);
     if (!record || !record.healthCert || record.healthCert.status !== 'pending') return;
 
     this.setData({
       reviewModal: true,
-      reviewRecord: record,
+      reviewRecord: this.decorateHealthCertRecord(record),
       reviewCertUrl: record.healthCert.fileId || '',
       rejectReason: '',
     });
@@ -727,6 +1164,12 @@ Page({
 
   // 通过审核
   async approveHealthCert() {
+    if (!requireActiveSession('请先登录后再审核')) return;
+    if (!this.data.canReview) {
+      wx.showToast({ title: '无审核权限', icon: 'none' });
+      return;
+    }
+
     const record = this.data.reviewRecord;
     if (!record) return;
 
@@ -743,12 +1186,20 @@ Page({
 
       wx.hideLoading();
 
-      if (res.result && res.result.success) {
+      const result = res.result || {};
+      if (result.success) {
+        this.applyHealthCertUpdate(record.id, result.healthCert || {
+          ...record.healthCert,
+          status: 'approved',
+          reviewerId: this.data.currentUserId,
+          reviewTime: Date.now(),
+          rejectReason: '',
+        });
         wx.showToast({ title: '已通过审核', icon: 'success' });
         this.closeReview();
-        this.refreshData();
+        await refreshAdminTaskSummary({ confirmedAdmin: true });
       } else {
-        wx.showToast({ title: res.result?.message || '审核失败', icon: 'none' });
+        wx.showToast({ title: result.message || '审核失败', icon: 'none' });
       }
     } catch (err) {
       wx.hideLoading();
@@ -759,6 +1210,12 @@ Page({
 
   // 驳回
   async rejectHealthCert() {
+    if (!requireActiveSession('请先登录后再审核')) return;
+    if (!this.data.canReview) {
+      wx.showToast({ title: '无审核权限', icon: 'none' });
+      return;
+    }
+
     const record = this.data.reviewRecord;
     if (!record) return;
 
@@ -777,12 +1234,20 @@ Page({
 
       wx.hideLoading();
 
-      if (res.result && res.result.success) {
+      const result = res.result || {};
+      if (result.success) {
+        this.applyHealthCertUpdate(record.id, result.healthCert || {
+          ...record.healthCert,
+          status: 'rejected',
+          reviewerId: this.data.currentUserId,
+          reviewTime: Date.now(),
+          rejectReason: reason,
+        });
         wx.showToast({ title: '已驳回', icon: 'success' });
         this.closeReview();
-        this.refreshData();
+        await refreshAdminTaskSummary({ confirmedAdmin: true });
       } else {
-        wx.showToast({ title: res.result?.message || '操作失败', icon: 'none' });
+        wx.showToast({ title: result.message || '操作失败', icon: 'none' });
       }
     } catch (err) {
       wx.hideLoading();
@@ -819,6 +1284,8 @@ Page({
   },
 
   async addComment(e) {
+    if (!requireActiveSession('请先登录后再备注')) return;
+
     const id = Number(e.currentTarget.dataset.id);
     const key = String(id);
     const content = (this.data.commentTexts[key] || '').trim();
@@ -844,24 +1311,41 @@ Page({
     this.runProcessData();
 
     try {
-      await wx.cloud.callFunction({
+      const res = await wx.cloud.callFunction({
         name: 'channel',
         data: { action: 'addComment', data: { id, nickname, content, time } },
       });
+      const result = res.result || {};
+      if (!result.success) {
+        wx.showToast({ title: result.message || '备注失败', icon: 'none' });
+        this.refreshData();
+      }
     } catch (err) {
+      wx.showToast({ title: '备注失败，请重试', icon: 'none' });
       this.refreshData();
     }
   },
 
   async deleteComment(e) {
+    if (!requireActiveSession('请先登录后再删除备注')) return;
+
     const id = Number(e.currentTarget.dataset.id);
     const commentId = Number(e.currentTarget.dataset.commentId);
 
-    await wx.cloud.callFunction({
-      name: 'channel',
-      data: { action: 'deleteComment', data: { id, commentId } },
-    });
-    this.refreshData();
+    try {
+      const res = await wx.cloud.callFunction({
+        name: 'channel',
+        data: { action: 'deleteComment', data: { id, commentId } },
+      });
+      const result = res.result || {};
+      if (result.success) {
+        this.refreshData();
+      } else {
+        wx.showToast({ title: result.message || '删除失败', icon: 'none' });
+      }
+    } catch (err) {
+      wx.showToast({ title: '删除失败，请重试', icon: 'none' });
+    }
   },
 
   // ============================================================
@@ -869,6 +1353,11 @@ Page({
   // ============================================================
 
   toggleBatchMode() {
+    if (!this.data.canBatchDelete) {
+      wx.showToast({ title: '仅管理员可批量删除', icon: 'none' });
+      return;
+    }
+
     this.setData({
       batchMode: !this.data.batchMode,
       selectedIds: {},
@@ -907,6 +1396,12 @@ Page({
   },
 
   async batchDelete() {
+    if (!requireActiveSession('请先登录后再删除')) return;
+    if (!this.data.canBatchDelete) {
+      wx.showToast({ title: '仅管理员可批量删除', icon: 'none' });
+      return;
+    }
+
     const ids = Object.keys(this.data.selectedIds).map(Number);
     if (ids.length === 0) return;
 

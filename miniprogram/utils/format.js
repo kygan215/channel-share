@@ -54,7 +54,7 @@ function processData(options) {
       item.sn, item.name, item.province, item.city, item.district,
       item.street, item.phone, item.wechat, item.age, item.remark,
       item.baseSalary, item.recorderNickname, item.recorderPosition,
-      item.blacklisted ? '黑名单' : '',
+      item.blacklisted ? '风险标记' : '',
       item.quality ? '优质 优质临促' : '',
       item.hired ? '合作中 聘用中' : '',
       healthCertText,
@@ -105,10 +105,10 @@ function processData(options) {
     if (item.age) detailTags.push(`年龄 ${item.age}岁`);
     if (kaTags.length > 0) detailTags.push(`卖场 ${kaTags.length}项`);
     if (item.baseSalary) detailTags.push(`底薪 ${item.baseSalary}元/天`);
-    if (item.blacklisted) detailTags.push('黑名单');
+    if (item.blacklisted) detailTags.push('风险标记');
     if (item.quality) detailTags.push('优质临促');
     detailTags.push(`健康证${getHealthCertText(item.healthCert)}`);
-    if (hasComments) detailTags.push(`评价 ${item.comments.length}条`);
+    if (hasComments) detailTags.push(`备注 ${item.comments.length}条`);
 
     return {
       ...item,
@@ -177,13 +177,13 @@ function exportToCSV(groupedData) {
 
   if (records.length === 0) return false;
 
-  const headers = ['序号', '姓名', '年龄', '省份', '城市', '区/镇', '乡/县/镇/街道', '电话', '微信号', '卖场经验', '底薪(元/天)', '备注', '内部标注', '聘用状态', '记录人', '记录人职位', '健康证', '评论数'];
+  const headers = ['序号', '姓名', '年龄', '省份', '城市', '区/镇', '乡/县/镇/街道', '电话', '微信号', '卖场经验', '底薪(元/天)', '备注', '内部标注', '聘用状态', '记录人', '记录人职位', '健康证', '备注数'];
   const rows = records.map((r) => {
     const healthCertStatus = r.healthCert
       ? ({ none: '未上传', pending: '待审核', approved: '已认证', rejected: '已驳回' }[r.healthCert.status] || '未上传')
       : '未上传';
     const hireStatus = r.hired ? '在岗' : ((r.hireHistory || []).length > 0 ? '有记录' : '空闲');
-    const internalTag = r.blacklisted ? '⚫黑名单' : (r.quality ? '⭐优质' : '');
+    const internalTag = r.blacklisted ? '风险标记' : (r.quality ? '优质' : '');
     return [
       r.sn || '', r.name || '', r.age || '',
       r.province || '', r.city || '', r.district || '', r.street || '',

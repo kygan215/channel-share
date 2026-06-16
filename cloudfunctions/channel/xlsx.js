@@ -9,6 +9,9 @@
 
 const { XLSX } = require('./constants');
 
+const MAX_XLSX_SIZE = 2 * 1024 * 1024;
+const MAX_IMPORT_ROWS = 1000;
+
 // ============================================================
 // parseXLSX：解析用户上传的 Excel 文件
 // data：{ base64: 文件的 Base64 编码内容 }
@@ -22,6 +25,10 @@ async function parseXLSX(data) {
 
   // 把 Base64 转成 Buffer
   const buffer = Buffer.from(data.base64, 'base64');
+  if (buffer.length > MAX_XLSX_SIZE) {
+    return { success: false, message: '文件不能超过2MB，请拆分后再导入' };
+  }
+
   // 用 xlsx 库读取
   const workbook = XLSX.read(buffer, { type: 'buffer' });
   // 取第一个工作表
@@ -37,6 +44,9 @@ async function parseXLSX(data) {
   // 最少需要 2 行（表头 + 1条数据）
   if (rows.length < 2) {
     return { success: false, message: '文件为空或格式不正确' };
+  }
+  if (rows.length - 1 > MAX_IMPORT_ROWS) {
+    return { success: false, message: `单个文件最多导入${MAX_IMPORT_ROWS}条，请拆分后再导入` };
   }
 
   // 解析表头（第一行）
@@ -105,7 +115,7 @@ async function generateImportTemplate() {
     ['张三', '28', '广东省', '深圳市', '南山区', '粤海街道', '13800138000', 'zhangsan_wx', '沃尔玛、山姆会员店', '180', '可周末上班，做过试吃活动', '优质临促'],
     ['李四', '35', '广东省', '广州市', '天河区', '车陂街道', '13900139000', 'lisi_wx', '大润发、永辉超市', '160', '需提前一天确认档期', ''],
     ['王五', '42', '广东省', '东莞市', '长安镇', '乌沙社区', '13700137000', 'wangwu_wx', '华润万家、永旺、嘉荣', '200', '有健康证，经验丰富', '优质'],
-    ['赵六', '25', '浙江省', '杭州市', '西湖区', '文三路', '13600136000', 'zhaoliu_wx', '盒马鲜生', '150', '', '⚫黑名单'],
+    ['赵六', '25', '浙江省', '杭州市', '西湖区', '文三路', '13600136000', 'zhaoliu_wx', '盒马鲜生', '150', '', '风险标记'],
     ['孙七', '30', '江苏省', '苏州市', '虎丘区', '狮山街道', '13500135000', 'sunqi_wx', '大润发、永辉超市、沃尔玛', '170', '试吃推广经验丰富', ''],
   ];
 

@@ -9,7 +9,13 @@
 // 导入省市区数据（全国省市区列表）
 const { getProvinces, getCities, getDistricts } = require('../../utils/regions');
 // 导入公共函数
-const { getUserId, getAllChannels, getSettings } = require('../../utils/channel-service');
+const {
+  getUserId,
+  getSettings,
+  checkAuth,
+  hasAppDataAccess,
+  requireActiveSession,
+} = require('../../utils/channel-service');
 
 Page({
   // ============================================================
@@ -59,13 +65,28 @@ Page({
     filteredProvinceList: [],
     filteredCityList: [],
     filteredDistrictList: [],
+    isAdmin: false,
   },
 
   // ============================================================
   // onLoad：页面加载时执行（只执行一次）
   // options：从上一个页面传过来的参数
   // ============================================================
-  onLoad(options) {
+  async onLoad(options) {
+    if (!requireActiveSession('请先登录后再添加信息')) {
+      setTimeout(() => wx.navigateBack(), 800);
+      return;
+    }
+
+    const auth = await checkAuth();
+    const authorized = auth && hasAppDataAccess(auth);
+    if (!authorized) {
+      wx.showToast({ title: '请先登录并申请授权', icon: 'none' });
+      setTimeout(() => wx.navigateTo({ url: '/pages/settings/settings' }), 800);
+      return;
+    }
+    this.setData({ isAdmin: !!auth.isAdmin });
+
     // 获取全国省份列表
     const provinceList = getProvinces();
     this.setData({
@@ -95,6 +116,8 @@ Page({
   // editId：要编辑的记录的ID
   // ============================================================
   async loadEditRecord(editId) {
+    if (!requireActiveSession('请先登录后再编辑信息')) return;
+
     // 调用云函数获取这条记录的完整数据
     const { result } = await wx.cloud.callFunction({
       name: 'channel',
@@ -141,85 +164,14 @@ Page({
   },
 
   // ============================================================
-  // 自动定位相关
+  // 位置填写提示
   // ============================================================
 
-  // autoLocate：获取用户当前位置，自动填写省市区
   autoLocate() {
-    wx.showLoading({ title: '获取定位...' });
-    // 先查一下是否有位置权限
-    wx.getSetting({
-      success: (res) => {
-        wx.hideLoading();
-        // 如果没有位置权限 → 弹窗请求
-        if (!res.authSetting['scope.userLocation']) {
-          wx.showModal({
-            title: '需要位置权限',
-            content: '自动定位需要获取您的位置信息，用于自动填写省份/城市/区镇。',
-            confirmText: '允许定位',
-            cancelText: '手动填写',
-            success: (r) => {
-              if (r.confirm) {
-                // 用户点了"允许定位" → 发起权限申请
-                wx.authorize({
-                  scope: 'scope.userLocation',
-                  success: () => this._chooseLocation(),   // 授权成功 → 打开地图
-                  fail: () => {
-                    // 授权被拒绝 → 引导去设置页开启
-                    wx.showModal({
-                      title: '无法获取定位',
-                      content: '位置权限已被拒绝，请在设置中手动开启，或手动选择省份/城市。',
-                      confirmText: '去设置',
-                      cancelText: '取消',
-                      success: (s) => {
-                        if (s.confirm) wx.openSetting();
-                      },
-                    });
-                  },
-                });
-              }
-            },
-          });
-        } else {
-          // 有权限 → 直接打开地图选点
-          this._chooseLocation();
-        }
-      },
-      fail: () => {
-        wx.hideLoading();
-        wx.showToast({ title: '获取设置状态失败', icon: 'none' });
-      },
-    });
-  },
-
-  // _chooseLocation：打开微信地图选点
-  _chooseLocation() {
-    wx.showLoading({ title: '加载地图...' });
-    wx.chooseLocation({
-      success: (res) => {
-        wx.hideLoading();
-        if (!res.address) {
-          wx.showToast({ title: '未能识别位置，请手动选择', icon: 'none' });
-          return;
-        }
-        // 从地址字符串中解析出省市区
-        this._parseAndFillAddress(res.address);
-      },
-      fail: (err) => {
-        wx.hideLoading();
-        if (!err.errMsg) return;
-        if (err.errMsg.indexOf('cancel') !== -1) return;  // 用户取消
-        if (err.errMsg.indexOf('fail') !== -1) {
-          wx.showModal({
-            title: '定位失败',
-            content: '无法打开地图选点，请确保手机已开启定位服务，或手动填写位置信息。',
-            confirmText: '知道了',
-            showCancel: false,
-          });
-          return;
-        }
-        wx.showToast({ title: '选点失败，请手动填写', icon: 'none' });
-      },
+    wx.showModal({
+      title: '手动填写位置',
+      content: '正式版暂未启用地图选点。请在下方依次选择省份、城市和区/镇，并填写详细街道或门店地址。',
+      showCancel: false,
     });
   },
 
@@ -477,6 +429,7 @@ Page({
   // 工具：跳转到批量导入页 / 显示格式说明
   // ============================================================
   goToImport() {
+    if (!requireActiveSession('请先登录后再导入')) return;
     wx.navigateTo({ url: '/pages/import/import' });
   },
   toggleFormatGuide() {
@@ -505,6 +458,9 @@ Page({
   // submit：提交表单（新增或保存修改）
   // ============================================================
   async submit() {
+    if (!requireActiveSession('请先登录后再提交')) return;
+    if (this.data.submitting) return;
+
     const { name, province, city, phone } = this.data;
 
     // 第一步：校验必填字段
@@ -548,7 +504,7 @@ Page({
     try {
       if (this.data.editMode) {
         // 编辑模式 → 调用 update 操作
-        await wx.cloud.callFunction({
+        const { result } = await wx.cloud.callFunction({
           name: 'channel',
           data: {
             action: 'update',
@@ -563,39 +519,48 @@ Page({
             },
           },
         });
+        if (!result || !result.success) {
+          throw new Error((result && result.message) || '保存失败');
+        }
+        wx.removeStorageSync('channels_cache');
         wx.showToast({ title: '保存成功', icon: 'success' });
       } else {
         // 新增模式 → 先计算序号，再调用 add 操作
         const currentUserId = await getUserId();
         const userInfo = wx.getStorageSync('userInfo') || {};
 
-        // 计算同一省份内的最大序号，新序号 = 最大序号 + 1
-        const allData = await getAllChannels();
-        const sameProvince = allData.filter((item) => item.province === province);
-        const maxSn = sameProvince.length > 0
-          ? Math.max(...sameProvince.map((item) => item.sn || 0))
-          : 0;
+        const snRes = await wx.cloud.callFunction({
+          name: 'channel',
+          data: { action: 'nextSn', data: { province } },
+        });
+        const nextSn = (snRes.result && snRes.result.success) ? Number(snRes.result.sn || 1) : 1;
 
-        await wx.cloud.callFunction({
+        const { result } = await wx.cloud.callFunction({
           name: 'channel',
           data: {
             action: 'add',
             data: {
-              sn: maxSn + 1,
+              sn: nextSn,
               name: name.trim(), province, city,
               district: this.data.district, street: this.data.street.trim(),
               phone: phone.trim(), wechat: wechat.trim(), age: this.data.age.trim(),
               remark: this.data.remark.trim(), kaTags: this.data.kaTags,
               baseSalary: this.data.baseSalary,
               recorderUserId: currentUserId,
-              recorderNickname: userInfo.nickname || '',
+              recorderRealName: userInfo.realName || userInfo.name || '',
+              recorderNickname: userInfo.nickname || userInfo.wechatNickname || '',
               recorderPosition: userInfo.position || '',
               recorderProvince: userInfo.province || userInfo.region || '',
               recorderCity: userInfo.city || '',
+              recorderDistrict: userInfo.district || '',
               creatorUserId: currentUserId,
             },
           },
         });
+        if (!result || !result.success) {
+          throw new Error((result && result.message) || '添加失败');
+        }
+        wx.removeStorageSync('channels_cache');
 
         wx.showToast({ title: '添加成功', icon: 'success' });
       }
@@ -606,7 +571,7 @@ Page({
       }, 1500);
     } catch (err) {
       console.error('提交失败', err);
-      wx.showToast({ title: '提交失败，请重试', icon: 'none' });
+      wx.showToast({ title: err.message || '提交失败，请重试', icon: 'none' });
     } finally {
       // 不管成功还是失败，都解除提交状态
       this.setData({ submitting: false });

@@ -7,19 +7,27 @@
     <view class="hero-content">
       <view class="hero-brand">
         <view class="hero-text-group">
-          <text class="hero-title">促销信息共享</text>
-          <text class="hero-desc">高效管理 · 智能协作</text>
+          <text class="hero-title">促销人员管理</text>
+          <text class="hero-desc">{{isTeamAuthorized ? '团队数据模式' : '个人数据模式'}} · 促销人员资料管理</text>
         </view>
       </view>
-      <view class="hero-export-btn" bindtap="exportData">
+      <view wx:if="{{authorized}}" class="hero-export-btn" bindtap="exportData">
         <text class="hero-export-icon">⬇</text>
         <text class="hero-export-text">导出</text>
       </view>
     </view>
   </view>
 
+  <view wx:if="{{authorized && !isTeamAuthorized}}" class="scope-banner">
+    <view class="scope-banner-main">
+      <text class="scope-banner-title">个人数据模式</text>
+      <text class="scope-banner-desc">当前仅显示和管理你自己添加的数据；团队数据、白名单申请审核和健康证审核需管理员授权。</text>
+    </view>
+    <button class="scope-banner-btn" bindtap="goToSettings">申请团队权限</button>
+  </view>
+
   <!-- ==================== 数据概览 ==================== -->
-  <view class="stats-row">
+  <view wx:if="{{authorized}}" class="stats-row">
     <view class="stat-card stat-card-total" bindtap="goToAllPromoters" hover-class="none">
       <view class="stat-card-content">
         <text class="stat-icon">👥</text>
@@ -51,19 +59,19 @@
   </view>
 
   <!-- ==================== 快捷操作 ==================== -->
-  <view class="section-label">
+  <view wx:if="{{authorized}}" class="section-label">
     <text class="section-label-icon">⚡</text>
     <text class="section-label-text">快捷操作</text>
   </view>
 
-  <view class="action-row">
+  <view wx:if="{{authorized}}" class="action-grid">
     <view class="action-card action-card-query" bindtap="goToQuery">
       <view class="action-icon-wrap">
         <text class="action-icon">🔍</text>
       </view>
       <view class="action-text">
         <text class="action-title">查询</text>
-        <text class="action-desc">筛选浏览全部促销员</text>
+        <text class="action-desc">{{isTeamAuthorized ? '筛选浏览团队促销员' : '筛选浏览我添加的促销员'}}</text>
       </view>
       <text class="action-arrow">›</text>
     </view>
@@ -77,16 +85,14 @@
       </view>
       <text class="action-arrow">›</text>
     </view>
-  </view>
 
-  <view class="action-row">
-    <view class="action-card action-card-import" bindtap="goToImport">
+    <view wx:if="{{authorized}}" class="action-card action-card-import" bindtap="goToImport">
       <view class="action-icon-wrap">
         <text class="action-icon">📂</text>
       </view>
       <view class="action-text">
         <text class="action-title">导入</text>
-        <text class="action-desc">从 CSV/Excel 批量导入</text>
+        <text class="action-desc">{{isAdmin ? '从 CSV/Excel 批量导入团队数据' : '从 CSV/Excel 批量导入我的数据'}}</text>
       </view>
       <text class="action-arrow">›</text>
     </view>
@@ -96,7 +102,7 @@
       </view>
       <view class="action-text">
         <text class="action-title">管理</text>
-        <text class="action-desc">编辑、聘用、评论操作</text>
+        <text class="action-desc">{{isTeamAuthorized ? '编辑、聘用、协作备注' : '编辑自己的记录和备注'}}</text>
       </view>
       <text class="action-arrow">›</text>
     </view>
@@ -109,11 +115,11 @@
         <text class="privacy-title">隐私政策提示</text>
       </view>
       <view class="privacy-body">
-        <text class="privacy-intro">感谢您使用本小程序。我们重视您的隐私，请在下方仔细阅读并同意隐私条款：</text>
+        <text class="privacy-intro">感谢您使用促销人员管理。本小程序仅供公司授权成员处理促销人员管理事项，请在下方仔细阅读并同意隐私条款：</text>
         <view class="privacy-list">
-          <text class="privacy-item">📌 信息收集：收集位置信息、微信 OpenID 及您主动录入的促销员信息</text>
-          <text class="privacy-item">📌 信息使用：仅用于促销员管理、数据统计与服务优化</text>
-          <text class="privacy-item">📌 数据安全：数据存储于微信云开发数据库，采取安全措施保护</text>
+          <text class="privacy-item">📌 信息收集：收集微信 OpenID、授权成员资料及经确认后录入的促销人员信息</text>
+          <text class="privacy-item">📌 信息使用：仅用于公司内部促销人员资料维护、排班协作、数据统计与权限管理</text>
+          <text class="privacy-item">📌 数据安全：人员数据仅对授权成员开放，存储于微信云开发数据库并采取安全措施保护</text>
           <text class="privacy-item">📌 用户权利：您可在"我的"页面查看和编辑您的个人信息</text>
         </view>
         <view class="privacy-link" bindtap="goToPrivacy" hover-class="hover-opacity">
@@ -140,13 +146,15 @@
   <!-- ==================== 权限提示 ==================== -->
   <view class="auth-gate" wx:if="{{authChecked && !authorized}}">
     <view class="auth-gate-card">
-      <view class="auth-gate-icon">👤</view>
-      <text class="auth-gate-title">个人模式</text>
-      <text class="auth-gate-desc">当前仅显示你添加的记录，管理员将你的手机号加入白名单后可查看全部数据。</text>
-      <view class="auth-gate-divider"></view>
-      <view class="auth-gate-contact">
-        <text class="auth-gate-contact-step">📱 在"设置"页填写手机号申请加入白名单</text>
-        <text class="auth-gate-contact-step">🔓 解锁后可查看团队全部数据</text>
+      <view class="auth-gate-main">
+        <view class="auth-gate-icon">👤</view>
+        <view class="auth-gate-copy">
+          <text class="auth-gate-title">{{whitelistApplicationSubmitted ? '授权申请待处理' : '请先登录并申请授权'}}</text>
+          <text class="auth-gate-desc">{{whitelistApplicationSubmitted ? '申请已提交，请等待管理员审批。审批通过后即可使用促销人员管理功能。' : '请到设置页同意条款后使用微信快捷登录，并提交团队权限申请。管理员审批通过后即可使用。'}}</text>
+        </view>
+      </view>
+      <view class="auth-gate-actions">
+        <button class="auth-gate-btn auth-gate-btn-primary" bindtap="goToSettings">{{whitelistApplicationSubmitted ? '查看申请状态' : '登录 / 申请授权'}}</button>
       </view>
     </view>
   </view>

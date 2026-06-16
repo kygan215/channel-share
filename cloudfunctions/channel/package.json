@@ -4,7 +4,7 @@
   "description": "渠道数据CRUD云函数",
   "main": "index.js",
   "dependencies": {
-    "wx-server-sdk": "latest",
+    "wx-server-sdk": "3.0.4",
     "xlsx": "^0.18.5"
   }
 }

@@ -1,0 +1,122 @@
+<view class="page">
+  <view wx:if="{{loading}}" class="state">
+    <text class="state-title">加载中</text>
+  </view>
+
+  <view wx:elif="{{!isAdmin}}" class="state">
+    <text class="state-title">无权限</text>
+    <text class="state-desc">{{listError}}</text>
+  </view>
+
+  <view wx:else>
+    <view class="toolbar">
+      <view class="toolbar-title">
+        <text class="page-title">健康证审核</text>
+        <text class="page-desc">{{records.length}} 个待审核材料，点击卡片查看并认证</text>
+      </view>
+      <view class="search-row">
+        <input class="search-input" placeholder="搜索姓名、电话、区域、上传人" value="{{searchText}}" bindinput="onSearchInput" />
+        <button wx:if="{{searchText}}" class="clear-btn" bindtap="clearSearch">清空</button>
+      </view>
+    </view>
+
+    <view wx:if="{{listError}}" class="error-tip">{{listError}}</view>
+
+    <view wx:if="{{!listError && visibleRecords.length === 0}}" class="empty">
+      <text class="empty-title">暂无待审核健康证</text>
+      <text class="empty-desc">有人上传健康证后，会出现在这里集中处理</text>
+    </view>
+
+    <view class="review-list">
+      <view
+        wx:for="{{visibleRecords}}"
+        wx:key="id"
+        class="review-card"
+        data-id="{{item.id}}"
+        bindtap="openDetail"
+      >
+        <view class="card-head">
+          <view class="title-stack">
+            <text class="name">{{item.name || '未填写姓名'}}</text>
+            <text class="profile-line">{{item._profileLine}}</text>
+          </view>
+          <text class="status">待审核</text>
+        </view>
+        <view class="cert-row">
+          <text class="file-ext">{{item._healthCertFileExt || 'FILE'}}</text>
+          <view class="file-main">
+            <text class="file-name">{{item._healthCertFileName || '健康证材料'}}</text>
+            <text class="file-meta">{{item._healthCertFileSizeText || '未记录大小'}} · {{item._uploadTime || '未记录上传时间'}}</text>
+          </view>
+        </view>
+      </view>
+    </view>
+  </view>
+
+  <view wx:if="{{showDetail && detail}}" class="modal-mask" bindtap="closeDetail">
+    <view class="detail-panel" catchtap="noop">
+      <view class="detail-head">
+        <view>
+          <text class="detail-title">{{detail.name || '未填写姓名'}}</text>
+          <text class="detail-subtitle">{{detail.phone || '未填写电话'}} · {{detail._regionText}}</text>
+        </view>
+        <button class="close-btn" bindtap="closeDetail">关闭</button>
+      </view>
+
+      <view class="cert-preview">
+        <image
+          wx:if="{{detail._healthCertIsImage}}"
+          class="review-image"
+          src="{{detail.healthCert.fileId}}"
+          mode="widthFix"
+          bindtap="viewHealthCert"
+          data-fileid="{{detail.healthCert.fileId}}"
+          data-filename="{{detail._healthCertFileName}}"
+          data-fileext="{{detail._healthCertFileExt}}"
+          data-isimage="{{detail._healthCertIsImage}}"
+        />
+        <view
+          wx:else
+          class="review-file"
+          bindtap="viewHealthCert"
+          data-fileid="{{detail.healthCert.fileId}}"
+          data-filename="{{detail._healthCertFileName}}"
+          data-fileext="{{detail._healthCertFileExt}}"
+          data-isimage="{{detail._healthCertIsImage}}"
+        >
+          <text class="review-file-ext">{{detail._healthCertFileExt || 'FILE'}}</text>
+          <view class="review-file-main">
+            <text class="review-file-name">{{detail._healthCertFileName || '健康证材料'}}</text>
+            <text class="review-file-desc">{{detail._healthCertFileSizeText || '点击打开文件'}}</text>
+          </view>
+        </view>
+      </view>
+
+      <view class="detail-grid">
+        <view class="detail-row">
+          <text class="detail-label">上传时间</text>
+          <text class="detail-value">{{detail._uploadTime || '未记录'}}</text>
+        </view>
+        <view class="detail-row">
+          <text class="detail-label">卖场经验</text>
+          <text class="detail-value">{{detail._storesText}}</text>
+        </view>
+        <view class="detail-row">
+          <text class="detail-label">底薪</text>
+          <text class="detail-value">{{detail.baseSalary ? detail.baseSalary + '元/天' : '未填写'}}</text>
+        </view>
+        <view class="detail-row">
+          <text class="detail-label">上传人</text>
+          <text class="detail-value">{{detail.recorderName || detail.creatorUserId || '未记录'}}</text>
+        </view>
+      </view>
+
+      <input class="reject-input" placeholder="驳回原因（选填）" value="{{rejectReason}}" bindinput="onRejectReasonInput" />
+
+      <view class="detail-actions">
+        <button class="detail-btn primary" bindtap="approveHealthCert">认证通过</button>
+        <button class="detail-btn danger" bindtap="rejectHealthCert">驳回</button>
+      </view>
+    </view>
+  </view>
+</view>

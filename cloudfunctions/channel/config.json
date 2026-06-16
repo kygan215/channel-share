@@ -1,0 +1,9 @@
+{
+  "triggers": [
+    {
+      "name": "autoExpireHired",
+      "type": "timer",
+      "config": "0 10 2 * * * *"
+    }
+  ]
+}

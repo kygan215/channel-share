@@ -275,6 +275,22 @@
   white-space: nowrap;
 }
 
+.menu-task-badge {
+  min-width: 34rpx;
+  height: 34rpx;
+  line-height: 34rpx;
+  padding: 0 10rpx;
+  margin-left: 12rpx;
+  border-radius: var(--radius-round);
+  background: var(--danger);
+  color: #fff;
+  font-size: 20rpx;
+  font-weight: 700;
+  text-align: center;
+  box-sizing: border-box;
+  flex-shrink: 0;
+}
+
 .menu-item-arrow {
   font-size: 36rpx;
   color: var(--gray-4);

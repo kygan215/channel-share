@@ -800,3 +800,9 @@
 .card:nth-child(3) { animation-delay: 0.06s; }
 .card:nth-child(4) { animation-delay: 0.08s; }
 .card:nth-child(5) { animation-delay: 0.10s; }
+.load-more {
+  padding: 24rpx 0 36rpx;
+  text-align: center;
+  color: #999;
+  font-size: 24rpx;
+}

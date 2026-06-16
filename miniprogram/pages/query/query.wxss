@@ -278,6 +278,31 @@
   border-color: var(--primary);
 }
 
+.age-range-row {
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+}
+
+.age-range-input {
+  flex: 1;
+  min-width: 0;
+  height: 64rpx;
+  background: var(--gray-2);
+  border-radius: var(--radius-md);
+  padding: 0 20rpx;
+  box-sizing: border-box;
+  font-size: var(--font-md);
+  color: var(--gray-8);
+  text-align: center;
+}
+
+.age-range-separator {
+  flex-shrink: 0;
+  color: var(--gray-5);
+  font-size: var(--font-md);
+}
+
 /* ── 筛选激活提示 ── */
 .filter-active-tip {
   display: flex;

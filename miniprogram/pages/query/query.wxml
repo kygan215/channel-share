@@ -5,7 +5,7 @@
     <view class="search-hero-bg"></view>
     <view class="search-hero-content">
       <text class="search-hero-title">🔍 查询促销员</text>
-      <text class="search-hero-desc">按条件筛选，快速找到合适的促销员</text>
+      <text class="search-hero-desc">按条件筛选，查找授权范围内的促销员记录</text>
     </view>
   </view>
 
@@ -50,6 +50,87 @@
             class="filter-tag {{selectedTag === (index === 0 ? '' : (index === 1 ? 'blacklist' : 'quality')) ? 'active' : ''}}"
             data-index="{{index}}"
             bindtap="onTagSelect"
+          >{{item}}</view>
+        </scroll-view>
+      </view>
+
+      <!-- 在岗状态 -->
+      <view class="filter-card">
+        <view class="filter-card-header">
+          <text class="filter-card-icon">✅</text>
+          <text class="filter-card-title">是否在岗</text>
+          <text wx:if="{{selectedHiredStatus}}" class="filter-card-selected">{{selectedHiredStatus === 'hired' ? '在岗' : '空闲'}}</text>
+        </view>
+        <scroll-view class="tag-scroll" scroll-x enable-flex show-scrollbar="{{false}}">
+          <view
+            wx:for="{{hiredOptions}}"
+            wx:key="*this"
+            class="filter-tag {{selectedHiredStatus === (index === 0 ? '' : (index === 1 ? 'hired' : 'idle')) ? 'active' : ''}}"
+            data-index="{{index}}"
+            bindtap="onHiredStatusSelect"
+          >{{item}}</view>
+        </scroll-view>
+      </view>
+
+      <!-- 年龄段 -->
+      <view class="filter-card">
+        <view class="filter-card-header">
+          <text class="filter-card-icon">🎂</text>
+          <text class="filter-card-title">年龄段</text>
+          <text wx:if="{{selectedAgeMin || selectedAgeMax}}" class="filter-card-selected">{{selectedAgeMin || '0'}} - {{selectedAgeMax || '不限'}} 岁</text>
+        </view>
+        <view class="age-range-row">
+          <input
+            class="age-range-input"
+            type="number"
+            maxlength="3"
+            placeholder="最小"
+            value="{{selectedAgeMin}}"
+            bindinput="onAgeMinInput"
+          />
+          <text class="age-range-separator">至</text>
+          <input
+            class="age-range-input"
+            type="number"
+            maxlength="3"
+            placeholder="最大"
+            value="{{selectedAgeMax}}"
+            bindinput="onAgeMaxInput"
+          />
+        </view>
+      </view>
+
+      <!-- 健康证状态 -->
+      <view class="filter-card">
+        <view class="filter-card-header">
+          <text class="filter-card-icon">📋</text>
+          <text class="filter-card-title">健康证状态</text>
+        </view>
+        <scroll-view class="tag-scroll" scroll-x enable-flex show-scrollbar="{{false}}">
+          <view
+            wx:for="{{healthCertOptions}}"
+            wx:key="value"
+            class="filter-tag {{selectedHealthCertStatus === item.value ? 'active' : ''}}"
+            data-value="{{item.value}}"
+            bindtap="onHealthCertSelect"
+          >{{item.label}}</view>
+        </scroll-view>
+      </view>
+
+      <!-- 卖场经验 -->
+      <view wx:if="{{allKaTags.length > 0}}" class="filter-card">
+        <view class="filter-card-header">
+          <text class="filter-card-icon">🏪</text>
+          <text class="filter-card-title">卖场经验</text>
+          <text wx:if="{{selectedKaTags.length > 0}}" class="filter-card-selected">已选 {{selectedKaTags.length}} 项</text>
+        </view>
+        <scroll-view class="tag-scroll" scroll-x enable-flex show-scrollbar="{{false}}">
+          <view
+            wx:for="{{allKaTags}}"
+            wx:key="*this"
+            class="filter-tag {{selectedKaTags.indexOf(item) !== -1 ? 'active' : ''}}"
+            data-tag="{{item}}"
+            bindtap="onKaTagSelect"
           >{{item}}</view>
         </scroll-view>
       </view>
