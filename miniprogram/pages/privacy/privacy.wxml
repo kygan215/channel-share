@@ -16,6 +16,7 @@
         <text class="bullet-item">登录与授权申请信息：包括登录方式、授权申请理由、审批状态和处理记录</text>
         <text class="bullet-item">剪贴板内容：仅在您点击微信号输入框时检测，用于快速填写微信号</text>
         <text class="bullet-item">促销人员个人信息：经确认后录入的姓名、电话、微信号、年龄、区域、卖场经验、合作状态、备注等信息</text>
+        <text class="bullet-item">促销人员地址坐标：为展示人员地图点位，我们会将已录入的省市区及街道地址解析为经纬度坐标</text>
         <text class="bullet-item">健康证材料：经本人或公司合法授权后上传的健康证明图片或文件，用于健康证审核和状态管理</text>
         <text class="bullet-item">头像图片：您在创建账号时可选择上传头像，图片将存储于微信云存储</text>
         <text class="bullet-item">内部协作备注：授权成员基于工作需要提交的合作记录、注意事项等文字内容</text>
@@ -29,6 +30,7 @@
       <text class="section-text">收集的信息仅用于以下目的：</text>
       <view class="bullet-list">
         <text class="bullet-item">提供公司内部促销人员信息的录入、查询、管理功能</text>
+        <text class="bullet-item">根据已录入地址生成地图点位，辅助授权成员进行区域分布查看</text>
         <text class="bullet-item">完成微信快捷登录、授权申请审批和权限审计</text>
         <text class="bullet-item">健康证的上传与审核</text>
         <text class="bullet-item">识别授权成员身份，控制人员数据访问权限</text>
@@ -45,6 +47,7 @@
         <text class="bullet-item">数据存储位置：所有数据存储于腾讯云（微信云开发）中国大陆地区服务器</text>
         <text class="bullet-item">数据传输：我们不会将您的个人数据传输至境外</text>
         <text class="bullet-item">权限控制：未完成授权审批的用户无法访问团队数据；授权成员仅可在公司授权范围内查看和处理数据</text>
+        <text class="bullet-item">地图服务：地址解析由腾讯地图位置服务提供，仅用于将已录入地址转换为地图坐标</text>
       </view>
     </view>
 

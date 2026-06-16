@@ -7,6 +7,7 @@ const batch = require('./batch');
 const xlsx = require('./xlsx');
 const healthCert = require('./healthCert');
 const whitelist = require('./whitelist');
+const promoterMap = require('./map');
 
 const cloud = require('wx-server-sdk');
 
@@ -112,6 +113,11 @@ exports.main = async (event = {}) => {
       });
     }
 
+    if (action === 'promoterMap') {
+      if (!isMember) return { success: false, message: basicRequiredMessage };
+      return await promoterMap.getPromoterMap(scopeData(data), openid);
+    }
+
     const memberActions = [
       'add', 'update', 'delete',
       'hire', 'unhire',
@@ -162,6 +168,7 @@ exports.main = async (event = {}) => {
       case 'whitelistApplicationList': return await whitelist.whitelistApplicationList(openid);
       case 'whitelistApplicationApprove': return await whitelist.whitelistApplicationApprove(openid, data);
       case 'whitelistApplicationReject': return await whitelist.whitelistApplicationReject(openid, data);
+      case 'geocodePromoters': return await promoterMap.geocodePromoters(scopeData(data), openid);
       case 'deleteAccount': return await whitelist.deleteAccount(openid);
       default: return { success: false, message: 'Unknown action' };
     }

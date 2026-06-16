@@ -38,6 +38,7 @@
       <view class="bullet-list">
         <text class="bullet-item">账号登录与授权审批：支持微信快捷登录、授权申请和管理员审批</text>
         <text class="bullet-item">促销人员信息管理：支持促销人员信息的录入、查询、编辑和删除</text>
+        <text class="bullet-item">地图可视化：支持将已录入地址转换为地图点位，用于查看促销人员区域分布</text>
         <text class="bullet-item">数据导入与导出：支持CSV/Excel格式的数据导入和导出</text>
         <text class="bullet-item">健康证上传与审核：支持健康证明文件的上传及审核状态管理</text>
         <text class="bullet-item">内部协作备注：支持授权成员基于工作需要记录合作情况和注意事项</text>

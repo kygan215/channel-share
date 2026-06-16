@@ -621,6 +621,16 @@ Page({
     wx.navigateTo({ url: '/pages/add/add' });
   },
 
+  goToMap() {
+    if (!requireActiveSession('请先登录后再查看地图')) return;
+    if (!['admin', 'viewer', 'member'].includes(this.data.userRole)) {
+      wx.showToast({ title: '请先登录并申请授权', icon: 'none' });
+      return;
+    }
+
+    wx.navigateTo({ url: '/pages/promoter-map/promoter-map' });
+  },
+
   goToSettings() {
     wx.navigateTo({ url: '/pages/settings/settings' });
   },

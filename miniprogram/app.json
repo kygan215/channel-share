@@ -7,6 +7,7 @@
     "pages/query-results/query-results",
     "pages/import/import",
     "pages/manage/manage",
+    "pages/promoter-map/promoter-map",
     "pages/settings/settings",
     "pages/health-cert-reviews/health-cert-reviews",
     "pages/whitelist-applications/whitelist-applications",

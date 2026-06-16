@@ -1,0 +1,96 @@
+<view class="map-page">
+  <map
+    id="promoterMap"
+    class="promoter-map"
+    latitude="{{latitude}}"
+    longitude="{{longitude}}"
+    scale="{{scale}}"
+    markers="{{markers}}"
+    show-compass
+    enable-zoom
+    enable-scroll
+    enable-rotate="{{false}}"
+    bindmarkertap="onMarkerTap"
+    bindupdated="onMapUpdated"
+  />
+
+  <view class="top-panel">
+    <view class="summary-row">
+      <view class="summary-item">
+        <text class="summary-num">{{geocoded}}</text>
+        <text class="summary-label">已定位</text>
+      </view>
+      <view class="summary-item">
+        <text class="summary-num">{{pending}}</text>
+        <text class="summary-label">待补全</text>
+      </view>
+      <view class="summary-item">
+        <text class="summary-num">{{total}}</text>
+        <text class="summary-label">总记录</text>
+      </view>
+    </view>
+    <view class="filter-row">
+      <view
+        wx:for="{{statusOptions}}"
+        wx:key="key"
+        class="filter-chip {{statusFilter === item.key ? 'active' : ''}}"
+        data-key="{{item.key}}"
+        bindtap="onStatusFilterTap"
+      >{{item.label}}</view>
+    </view>
+  </view>
+
+  <view wx:if="{{loading}}" class="loading-mask">
+    <view class="loading-card">
+      <view class="loading-dot"></view>
+      <text class="loading-text">加载地图数据...</text>
+    </view>
+  </view>
+
+  <view wx:if="{{!loading && !authorized}}" class="empty-panel">
+    <text class="empty-title">暂无权限</text>
+    <text class="empty-desc">请先登录并完成授权申请</text>
+  </view>
+
+  <view wx:if="{{!loading && authorized && markers.length === 0}}" class="empty-panel">
+    <text class="empty-title">暂无可展示点位</text>
+    <text class="empty-desc">请先录入促销员地址，并由管理员补全坐标</text>
+  </view>
+
+  <view class="bottom-panel">
+    <view class="panel-handle"></view>
+
+    <view wx:if="{{selectedRecord}}" class="record-card">
+      <view class="record-head">
+        <view class="record-avatar">{{selectedRecord.avatarChar || '?'}}</view>
+        <view class="record-main">
+          <text class="record-name">{{selectedRecord.name}}</text>
+          <text class="record-address">{{selectedRecord.address || '暂无地址'}}</text>
+        </view>
+        <text class="record-close" bindtap="clearSelected">×</text>
+      </view>
+      <view class="record-tags">
+        <text wx:if="{{selectedRecord.hired}}" class="record-tag active">在岗</text>
+        <text wx:if="{{selectedRecord.quality}}" class="record-tag quality">优质</text>
+        <text wx:if="{{selectedRecord.blacklisted}}" class="record-tag risk">风险</text>
+        <text wx:if="{{selectedRecord.phone}}" class="record-tag neutral">{{selectedRecord.phone}}</text>
+      </view>
+      <button class="record-action" bindtap="goToRecord">查看 / 编辑资料</button>
+    </view>
+
+    <view wx:else class="map-actions">
+      <view class="map-status">
+        <text class="status-title">促销员地图</text>
+        <text class="status-desc">{{statusDesc}}</text>
+        <text wx:if="{{updatedAtText}}" class="status-time">更新 {{updatedAtText}}</text>
+      </view>
+      <view class="action-row">
+        <button class="action-btn secondary" bindtap="includeAllMarkers">查看全部</button>
+        <button wx:if="{{isAdmin}}" class="action-btn primary" loading="{{geocoding}}" bindtap="onGeocodeTap">补全坐标</button>
+      </view>
+      <view wx:if="{{failed || noAddress}}" class="warning-line">
+        <text>解析失败 {{failed}} 条，缺少地址 {{noAddress}} 条</text>
+      </view>
+    </view>
+  </view>
+</view>

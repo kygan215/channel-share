@@ -177,6 +177,45 @@ async function getFilterOptions(options = {}) {
   }
 }
 
+async function getPromoterMap(options = {}) {
+  if (isAccountLoggedOut()) {
+    return {
+      success: true,
+      markers: [],
+      total: 0,
+      geocoded: 0,
+      pending: 0,
+      failed: 0,
+      noAddress: 0,
+      center: { latitude: 35.8617, longitude: 104.1954 },
+    };
+  }
+
+  try {
+    const result = await callChannelListAction('promoterMap', buildListPayload(options));
+    return result || { success: false, message: '地图数据加载失败' };
+  } catch (err) {
+    console.error('getPromoterMap error:', err);
+    return { success: false, message: '网络异常，请稍后重试' };
+  }
+}
+
+async function geocodePromoters(options = {}) {
+  if (isAccountLoggedOut()) return { success: false, message: '请先登录后再操作' };
+
+  try {
+    const result = await callChannelListAction('geocodePromoters', {
+      ...buildListPayload(options),
+      limit: options.limit,
+      force: options.force,
+    });
+    return result || { success: false, message: '坐标补全失败' };
+  } catch (err) {
+    console.error('geocodePromoters error:', err);
+    return { success: false, message: '网络异常，请稍后重试' };
+  }
+}
+
 function hasTeamDataAccess(auth = {}) {
   return !!(
     auth.isAdmin
@@ -724,7 +763,7 @@ function exportToCSV(groupedData) {
 //   const { getAllChannels, processData } = require('../../utils/channel-service');
 module.exports = {
   // API 调用
-  getChannelsPage, getAllChannels, getChannelStats, getFilterOptions,
+  getChannelsPage, getAllChannels, getChannelStats, getFilterOptions, getPromoterMap, geocodePromoters,
   checkAuth, checkWhitelist, sendPhoneCode, verifyPhoneCode, verifyMyWhitelist, applyWhitelist, getSettings,
   hasAppDataAccess, hasTeamDataAccess, isAccountLoggedOut, requireActiveSession,
   // 用户信息
