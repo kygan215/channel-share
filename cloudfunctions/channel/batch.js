@@ -89,6 +89,13 @@ async function batchAdd(data, openid, options = {}) {
     recorderDistrict: item.recorderDistrict || recorder.district,
     creatorUserId: openid,
     createdAt: now,
+    updatedAt: now,
+    geo: {
+      status: 'pending',
+      addressKey: [item.province || '', item.city || '', item.district || '', item.street || ''].map(clean).join('|'),
+      message: '等待自动补全坐标',
+      geocodedAt: now,
+    },
   }));
 
   // 分批写入（每次最多写 100 条，微信数据库限制）
@@ -167,6 +174,13 @@ async function migrateLocal(data, openid) {
     recorderDistrict: item.recorderDistrict || recorder.district,
     creatorUserId: item.creatorUserId || openid,
     createdAt: now,
+    updatedAt: now,
+    geo: {
+      status: 'pending',
+      addressKey: [item.province || '', item.city || '', item.district || '', item.street || ''].map(clean).join('|'),
+      message: '等待自动补全坐标',
+      geocodedAt: now,
+    },
   }));
 
   // 分批写入
@@ -231,6 +245,13 @@ async function migrateFlatten(data, openid) {
         recorderDistrict: oldDoc.recorderDistrict || '',
         creatorUserId: oldDoc.creatorUserId || openid,
         createdAt: oldDoc.createdAt || now,
+        updatedAt: now,
+        geo: {
+          status: 'pending',
+          addressKey: [oldDoc.province || '', oldDoc.city || '', oldDoc.district || '', oldDoc.street || ''].map(clean).join('|'),
+          message: '等待自动补全坐标',
+          geocodedAt: now,
+        },
       });
     } else {
       // 有促销员的 → 每个促销员拆成一条记录
@@ -262,6 +283,13 @@ async function migrateFlatten(data, openid) {
           recorderDistrict: p.recorderDistrict || oldDoc.district || '',
           creatorUserId: oldDoc.creatorUserId || openid,
           createdAt: oldDoc.createdAt || now,
+          updatedAt: now,
+          geo: {
+            status: 'pending',
+            addressKey: [oldDoc.province || p.recorderProvince || '', oldDoc.city || p.recorderCity || '', oldDoc.district || '', oldDoc.street || ''].map(clean).join('|'),
+            message: '等待自动补全坐标',
+            geocodedAt: now,
+          },
         });
       }
     }

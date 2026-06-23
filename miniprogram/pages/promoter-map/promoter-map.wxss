@@ -22,9 +22,114 @@
   z-index: 10;
 }
 
+.address-row {
+  display: flex;
+  gap: 12rpx;
+  align-items: center;
+}
+
+.address-input-wrap {
+  flex: 1;
+  min-width: 0;
+  height: 70rpx;
+  display: flex;
+  align-items: center;
+  gap: 10rpx;
+  padding: 0 18rpx;
+  border-radius: 16rpx;
+  background: #f3f8f6;
+  border: 2rpx solid #d8e8e4;
+}
+
+.address-icon {
+  color: #0f766e;
+  font-size: 28rpx;
+  font-weight: 800;
+  flex-shrink: 0;
+}
+
+.address-input {
+  flex: 1;
+  min-width: 0;
+  height: 68rpx;
+  font-size: 26rpx;
+  color: #183b36;
+}
+
+.address-placeholder {
+  color: #8aa29d;
+}
+
+.address-clear {
+  width: 42rpx;
+  height: 42rpx;
+  line-height: 38rpx;
+  text-align: center;
+  border-radius: 50%;
+  background: #dfeae7;
+  color: #52625f;
+  font-size: 34rpx;
+  flex-shrink: 0;
+}
+
+.search-btn {
+  width: 128rpx;
+  height: 70rpx;
+  line-height: 70rpx;
+  padding: 0;
+  border-radius: 16rpx;
+  background: #0f766e;
+  color: #fff;
+  font-size: 26rpx;
+  font-weight: 800;
+  flex-shrink: 0;
+}
+
+.radius-row {
+  display: flex;
+  gap: 10rpx;
+  margin-top: 14rpx;
+  overflow-x: auto;
+  white-space: nowrap;
+}
+
+.radius-chip,
+.custom-radius {
+  height: 48rpx;
+  line-height: 48rpx;
+  padding: 0 18rpx;
+  border-radius: 12rpx;
+  background: #edf4f2;
+  color: #31514c;
+  font-size: 22rpx;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.radius-chip.active,
+.custom-radius.active {
+  color: #fff;
+  background: #173d38;
+}
+
+.custom-radius {
+  width: 140rpx;
+  padding: 0 12rpx;
+}
+
+.custom-radius-input {
+  width: 100%;
+  height: 48rpx;
+  text-align: center;
+  color: inherit;
+  font-size: 22rpx;
+  font-weight: 700;
+}
+
 .summary-row {
   display: flex;
   gap: 10rpx;
+  margin-top: 16rpx;
 }
 
 .summary-item {
@@ -51,7 +156,7 @@
 .filter-row {
   display: flex;
   gap: 10rpx;
-  margin-top: 16rpx;
+  margin-top: 14rpx;
   overflow-x: auto;
   white-space: nowrap;
 }
@@ -161,12 +266,131 @@
   color: #173d38;
 }
 
+.status-summary {
+  font-size: 24rpx;
+  line-height: 1.35;
+  color: #0f766e;
+  font-weight: 700;
+}
+
 .status-desc,
 .status-time,
 .warning-line {
   font-size: 23rpx;
   line-height: 1.45;
   color: #62726f;
+}
+
+.result-list {
+  max-height: 360rpx;
+  margin-top: 14rpx;
+}
+
+.result-item {
+  display: flex;
+  gap: 14rpx;
+  padding: 14rpx 0;
+  border-top: 1rpx solid #edf2f1;
+}
+
+.result-avatar {
+  width: 56rpx;
+  height: 56rpx;
+  line-height: 56rpx;
+  text-align: center;
+  border-radius: 14rpx;
+  background: #e4f3ef;
+  color: #0f766e;
+  font-size: 25rpx;
+  font-weight: 800;
+  flex-shrink: 0;
+}
+
+.result-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.result-title-row {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+}
+
+.result-name {
+  flex: 1;
+  min-width: 0;
+  font-size: 27rpx;
+  line-height: 1.25;
+  font-weight: 800;
+  color: #173d38;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.result-distance {
+  padding: 4rpx 10rpx;
+  border-radius: 999rpx;
+  background: #fff7e6;
+  color: #a15c00;
+  font-size: 21rpx;
+  font-weight: 800;
+  flex-shrink: 0;
+}
+
+.result-address {
+  display: block;
+  margin-top: 6rpx;
+  font-size: 22rpx;
+  line-height: 1.35;
+  color: #61716e;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.result-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8rpx;
+  margin-top: 8rpx;
+}
+
+.mini-tag {
+  height: 34rpx;
+  line-height: 34rpx;
+  padding: 0 10rpx;
+  border-radius: 999rpx;
+  font-size: 20rpx;
+  font-weight: 700;
+  color: #475467;
+  background: #f2f4f7;
+}
+
+.mini-tag.active {
+  color: #0f766e;
+  background: #dff4ef;
+}
+
+.mini-tag.whitelist {
+  color: #1d4ed8;
+  background: #dbeafe;
+}
+
+.mini-tag.quality {
+  color: #8a5a00;
+  background: #fff3c4;
+}
+
+.mini-tag.risk {
+  color: #b42318;
+  background: #fee4e2;
+}
+
+.mini-tag.rough {
+  color: #6d28d9;
+  background: #ede9fe;
 }
 
 .warning-line {
@@ -277,14 +501,29 @@
   background: #dff4ef;
 }
 
+.record-tag.whitelist {
+  color: #1d4ed8;
+  background: #dbeafe;
+}
+
 .record-tag.quality {
   color: #8a5a00;
   background: #fff3c4;
 }
 
+.record-tag.distance {
+  color: #a15c00;
+  background: #fff7e6;
+}
+
 .record-tag.risk {
   color: #b42318;
   background: #fee4e2;
+}
+
+.record-tag.rough {
+  color: #6d28d9;
+  background: #ede9fe;
 }
 
 .record-tag.neutral {

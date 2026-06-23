@@ -68,6 +68,17 @@ function buildListPayload(options = {}) {
     sort: options.sort,
     sortIndex: options.sortIndex,
     healthCertStatus: options.healthCertStatus,
+    searchAddress: options.searchAddress,
+    storeAddress: options.storeAddress,
+    address: options.address,
+    radiusMeters: options.radiusMeters,
+    radius: options.radius,
+    distanceMeters: options.distanceMeters,
+    centerLatitude: options.centerLatitude,
+    centerLongitude: options.centerLongitude,
+    searchLatitude: options.searchLatitude,
+    searchLongitude: options.searchLongitude,
+    searchRegion: options.searchRegion,
   };
 }
 
@@ -208,11 +219,15 @@ async function geocodePromoters(options = {}) {
       ...buildListPayload(options),
       limit: options.limit,
       force: options.force,
+      retryFailed: options.retryFailed,
     });
     return result || { success: false, message: '坐标补全失败' };
   } catch (err) {
     console.error('geocodePromoters error:', err);
-    return { success: false, message: '网络异常，请稍后重试' };
+    return {
+      success: false,
+      message: `云函数调用失败：${err.errMsg || err.message || '网络异常'}`,
+    };
   }
 }
 

@@ -1,10 +1,10 @@
 <view class="page">
-  <view class="form-card slide-up">
+  <view class="form-card slide-up {{readOnlyMode ? 'read-only' : ''}}">
 
     <!-- ========== 顶部标题 ========== -->
     <view class="form-header">
-      <text class="form-title">{{editMode ? '编辑促销员' : '新增促销员'}}</text>
-      <text class="form-subtitle">{{editMode ? '修改促销员信息' : '添加新的促销员信息'}}</text>
+      <text class="form-title">{{readOnlyMode ? '促销员资料' : (editMode ? '编辑促销员' : '新增促销员')}}</text>
+      <text class="form-subtitle">{{readOnlyMode ? '仅查看资料，修改请联系管理员' : (editMode ? '修改促销员信息' : '添加新的促销员信息')}}</text>
     </view>
 
     <!-- ========== 姓名 ========== -->
@@ -19,6 +19,7 @@
         placeholder="请输入促销员姓名"
         value="{{name}}"
         data-field="name"
+        disabled="{{readOnlyMode}}"
         bindinput="onInput"
       />
     </view>
@@ -105,6 +106,7 @@
           class="search-input"
           placeholder="搜索省份"
           value="{{provinceSearchText}}"
+          disabled="{{readOnlyMode}}"
           bindinput="onProvinceSearch"
         />
         <scroll-view class="tag-scroll" scroll-x enable-flex show-scrollbar="{{false}}">
@@ -130,6 +132,7 @@
           class="search-input"
           placeholder="搜索城市"
           value="{{citySearchText}}"
+          disabled="{{readOnlyMode}}"
           bindinput="onCitySearch"
         />
         <scroll-view class="tag-scroll" scroll-x enable-flex show-scrollbar="{{false}}">
@@ -159,6 +162,7 @@
           class="search-input"
           placeholder="搜索区/镇"
           value="{{districtSearchText}}"
+          disabled="{{readOnlyMode}}"
           bindinput="onDistrictSearch"
         />
         <scroll-view class="tag-scroll" scroll-x enable-flex show-scrollbar="{{false}}">
@@ -184,6 +188,7 @@
           placeholder="请输入详细街道或门店地址（选填）"
           value="{{street}}"
           data-field="street"
+          disabled="{{readOnlyMode}}"
           bindinput="onInput"
         />
       </view>
@@ -204,6 +209,7 @@
         type="number"
         value="{{phone}}"
         data-field="phone"
+        disabled="{{readOnlyMode}}"
         bindinput="onInput"
         maxlength="20"
       />
@@ -223,6 +229,7 @@
         placeholder="请输入微信号"
         value="{{wechat}}"
         data-field="wechat"
+        disabled="{{readOnlyMode}}"
         bindinput="onInput"
         bindfocus="onWechatFocus"
       />
@@ -240,6 +247,7 @@
         type="number"
         value="{{age}}"
         data-field="age"
+        disabled="{{readOnlyMode}}"
         bindinput="onInput"
         maxlength="3"
       />
@@ -259,6 +267,7 @@
         placeholder="是否合作过、合作反馈、注意事项等（选填）"
         value="{{remark}}"
         data-field="remark"
+        disabled="{{readOnlyMode}}"
         bindinput="onInput"
       />
     </view>
@@ -279,7 +288,7 @@
       <view wx:if="{{kaTags.length > 0}}" class="ka-tags-selected">
         <view wx:for="{{kaTags}}" wx:key="*this" class="ka-tag-selected">
           <text class="ka-tag-text">{{item}}</text>
-          <text class="ka-tag-remove" data-tag="{{item}}" bindtap="removeKaTag">✕</text>
+          <text wx:if="{{!readOnlyMode}}" class="ka-tag-remove" data-tag="{{item}}" bindtap="removeKaTag">✕</text>
         </view>
       </view>
 
@@ -295,7 +304,7 @@
       </scroll-view>
 
       <!-- 自定义输入 -->
-      <view class="ka-custom-row">
+      <view wx:if="{{!readOnlyMode}}" class="ka-custom-row">
         <input
           class="ka-custom-input"
           placeholder="输入自定义卖场"
@@ -322,6 +331,7 @@
         type="digit"
         value="{{baseSalary}}"
         data-field="baseSalary"
+        disabled="{{readOnlyMode}}"
         bindinput="onInput"
       />
       <text wx:if="{{kaTags.length > 0 && baseSalary}}" class="salary-hint">
@@ -355,11 +365,12 @@
     <!-- ========== 隐私提示 ========== -->
     <view class="privacy-notice">
       <text class="privacy-notice-icon">🔒</text>
-      <text class="privacy-notice-text">提交即表示您已获得该促销员本人同意，将其信息录入本系统用于促销管理</text>
+      <text class="privacy-notice-text">{{readOnlyMode ? '当前为查看模式，仅管理员可编辑该资料' : '提交即表示您已获得该促销员本人同意，将其信息录入本系统用于促销管理'}}</text>
     </view>
 
     <!-- ========== 提交按钮 ========== -->
     <button
+      wx:if="{{!readOnlyMode}}"
       class="submit-btn {{submitting ? 'loading' : ''}}"
       bindtap="submit"
       disabled="{{submitting}}"

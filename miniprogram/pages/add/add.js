@@ -24,6 +24,7 @@ Page({
   data: {
     editMode: false,   // true=编辑模式，false=新增模式
     editId: null,       // 编辑模式下，要修改的记录的ID
+    readOnlyMode: false, // true=只读查看模式
 
     // 表单字段
     name: '',
@@ -96,11 +97,16 @@ Page({
       filteredDistrictList: [],
     });
 
-    // 如果传了 id 参数 → 编辑模式
+    const readOnlyMode = options.readonly === '1' || options.readOnly === '1' || options.mode === 'view';
+    if (readOnlyMode) {
+      this.setData({ readOnlyMode: true });
+    }
+
+    // 如果传了 id 参数 → 编辑/查看已有记录
     if (options.id) {
       // 检查有没有编辑权限
       const settings = getSettings();
-      if (!settings.canEdit) {
+      if (!readOnlyMode && !settings.canEdit) {
         wx.showToast({ title: '无编辑权限', icon: 'none' });
         setTimeout(() => wx.navigateBack(), 1500);
         return;
@@ -116,7 +122,7 @@ Page({
   // editId：要编辑的记录的ID
   // ============================================================
   async loadEditRecord(editId) {
-    if (!requireActiveSession('请先登录后再编辑信息')) return;
+    if (!requireActiveSession(this.data.readOnlyMode ? '请先登录后再查看信息' : '请先登录后再编辑信息')) return;
 
     // 调用云函数获取这条记录的完整数据
     const { result } = await wx.cloud.callFunction({
@@ -160,7 +166,7 @@ Page({
       filteredDistrictList: districtList,
     });
     // 修改页面标题
-    wx.setNavigationBarTitle({ title: '编辑促销员' });
+    wx.setNavigationBarTitle({ title: this.data.readOnlyMode ? '促销员资料' : '编辑促销员' });
   },
 
   // ============================================================
@@ -168,6 +174,7 @@ Page({
   // ============================================================
 
   autoLocate() {
+    if (this.data.readOnlyMode) return;
     wx.showModal({
       title: '手动填写位置',
       content: '正式版暂未启用地图选点。请在下方依次选择省份、城市和区/镇，并填写详细街道或门店地址。',
@@ -178,6 +185,7 @@ Page({
   // _parseAndFillAddress：从地址字符串中解析省市区
   // 比如 "广东省深圳市南山区粤海街道科技园" → 省=广东省、市=深圳市、区=南山区
   _parseAndFillAddress(address) {
+    if (this.data.readOnlyMode) return;
     const provinceList = this.data.provinceList;
 
     // 匹配省份：用最长的优先匹配（因为"湖南"可能包含在"湖北"中）
@@ -259,6 +267,7 @@ Page({
   // 微信号智能检测（聚焦输入框时检测剪贴板）
   // ============================================================
   onWechatFocus() {
+    if (this.data.readOnlyMode) return;
     // 如果已经填了微信号，就不检测了
     if (this.data.wechat) return;
 
@@ -294,6 +303,7 @@ Page({
 
   // toggleKaTag：点击预设标签，切换选中/取消
   toggleKaTag(e) {
+    if (this.data.readOnlyMode) return;
     const tag = e.currentTarget.dataset.tag;
     const kaTags = [...this.data.kaTags];
     const idx = kaTags.indexOf(tag);
@@ -307,11 +317,13 @@ Page({
 
   // 自定义卖场输入框内容变化时
   onKaCustomInput(e) {
+    if (this.data.readOnlyMode) return;
     this.setData({ kaCustomInput: e.detail.value });
   },
 
   // 添加自定义卖场标签
   addKaCustomTag() {
+    if (this.data.readOnlyMode) return;
     const tag = this.data.kaCustomInput.trim();
     if (!tag) return;
     const kaTags = [...this.data.kaTags];
@@ -323,6 +335,7 @@ Page({
 
   // 删除一个已选的卖场标签
   removeKaTag(e) {
+    if (this.data.readOnlyMode) return;
     const tag = e.currentTarget.dataset.tag;
     const kaTags = this.data.kaTags.filter(t => t !== tag);
     this.setData({ kaTags });
@@ -334,6 +347,7 @@ Page({
 
   // 省份搜索框输入
   onProvinceSearch(e) {
+    if (this.data.readOnlyMode) return;
     const text = e.detail.value;
     const filtered = this.data.provinceList.filter(p => p.indexOf(text) !== -1);
     this.setData({
@@ -347,6 +361,7 @@ Page({
 
   // 城市搜索框输入
   onCitySearch(e) {
+    if (this.data.readOnlyMode) return;
     const text = e.detail.value;
     const filtered = this.data.cityList.filter(c => c.indexOf(text) !== -1);
     this.setData({
@@ -359,6 +374,7 @@ Page({
 
   // 区镇搜索框输入
   onDistrictSearch(e) {
+    if (this.data.readOnlyMode) return;
     const text = e.detail.value;
     const filtered = this.data.districtList.filter(d => d.indexOf(text) !== -1);
     this.setData({
@@ -370,6 +386,7 @@ Page({
 
   // 点击省份标签
   onProvinceTabTap(e) {
+    if (this.data.readOnlyMode) return;
     const value = e.currentTarget.dataset.value;
     const idx = this.data.provinceList.indexOf(value);
     if (idx >= 0) this.onProvinceChange({ detail: { value: idx } });
@@ -377,6 +394,7 @@ Page({
 
   // 点击城市标签
   onCityTabTap(e) {
+    if (this.data.readOnlyMode) return;
     const value = e.currentTarget.dataset.value;
     const idx = this.data.cityList.indexOf(value);
     if (idx >= 0) this.onCityChange({ detail: { value: idx } });
@@ -384,6 +402,7 @@ Page({
 
   // 点击区镇标签
   onDistrictTabTap(e) {
+    if (this.data.readOnlyMode) return;
     const value = e.currentTarget.dataset.value;
     const idx = this.data.districtList.indexOf(value);
     if (idx >= 0) this.onDistrictChange({ detail: { value: idx } });
@@ -391,6 +410,7 @@ Page({
 
   // picker 选择省份
   onProvinceChange(e) {
+    if (this.data.readOnlyMode) return;
     const index = parseInt(e.detail.value, 10);
     const province = this.data.provinceList[index];
     const cityList = getCities(province);
@@ -404,6 +424,7 @@ Page({
 
   // picker 选择城市
   onCityChange(e) {
+    if (this.data.readOnlyMode) return;
     const index = parseInt(e.detail.value, 10);
     const city = this.data.cityList[index];
     const districtList = getDistricts(city);
@@ -416,6 +437,7 @@ Page({
 
   // picker 选择区镇
   onDistrictChange(e) {
+    if (this.data.readOnlyMode) return;
     const index = parseInt(e.detail.value, 10);
     this.setData({
       districtIndex: index,
@@ -440,9 +462,11 @@ Page({
   // 内部标记：黑名单 / 优质
   // ============================================================
   toggleBlacklist() {
+    if (this.data.readOnlyMode) return;
     this.setData({ blacklisted: !this.data.blacklisted });
   },
   toggleQuality() {
+    if (this.data.readOnlyMode) return;
     this.setData({ quality: !this.data.quality });
   },
 
@@ -450,6 +474,7 @@ Page({
   // 通用输入事件：所有的输入框都通过这个函数更新数据
   // ============================================================
   onInput(e) {
+    if (this.data.readOnlyMode) return;
     const { field } = e.currentTarget.dataset;
     this.setData({ [field]: e.detail.value });
   },
@@ -459,6 +484,10 @@ Page({
   // ============================================================
   async submit() {
     if (!requireActiveSession('请先登录后再提交')) return;
+    if (this.data.readOnlyMode) {
+      wx.showToast({ title: '当前为查看模式', icon: 'none' });
+      return;
+    }
     if (this.data.submitting) return;
 
     const { name, province, city, phone } = this.data;

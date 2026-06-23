@@ -22,6 +22,23 @@ exports.main = async (event = {}) => {
     const isAutoExpireTimer = !openid
       && !action
       && (event.TriggerName === 'autoExpireHired' || event.Type === 'Timer');
+    const isAutoGeocodeTimer = !openid
+      && !action
+      && event.TriggerName === 'autoGeocodePromoters';
+
+    if (action === 'autoGeocode' || isAutoGeocodeTimer) {
+      const token = data && data.token;
+      const expectedToken = process.env.AUTO_GEOCODE_TOKEN || process.env.AUTO_EXPIRE_TOKEN || '';
+      if (!openid && !isAutoGeocodeTimer && (!expectedToken || token !== expectedToken)) {
+        return { success: false, message: 'Missing scheduler token' };
+      }
+      return await promoterMap.geocodePromoters({
+        ...(data || {}),
+        limit: 3,
+        retryFailed: true,
+        deadlineMs: 2200,
+      }, openid);
+    }
 
     if (action === 'autoExpire' || isAutoExpireTimer) {
       const token = data && data.token;
@@ -127,9 +144,23 @@ exports.main = async (event = {}) => {
     if (memberActions.includes(action)) {
       if (!isMember) return { success: false, message: basicRequiredMessage };
       switch (action) {
-        case 'add': return await records.addRecord(data, openid, { canMergeAny: isTeamAuthorized });
-        case 'update': return await records.updateRecord(data, openid, { canEditAny: isTeamAuthorized });
-        case 'delete': return await records.deleteRecord(data, openid, { canDeleteAny: isTeamAuthorized });
+        case 'add': {
+          const result = await records.addRecord(data, openid, { canMergeAny: isAdmin });
+          if (result && result.success && result.id) {
+            const geo = await promoterMap.autoGeocodeRecord(result.id);
+            return { ...result, geo };
+          }
+          return result;
+        }
+        case 'update': {
+          const result = await records.updateRecord(data, openid, { canEditAny: isAdmin });
+          if (result && result.success && data && data.id) {
+            const geo = await promoterMap.autoGeocodeRecord(data.id);
+            return { ...result, geo };
+          }
+          return result;
+        }
+        case 'delete': return await records.deleteRecord(data, openid, { canDeleteAny: isAdmin });
         case 'hire':
         case 'unhire':
           if (!isTeamAuthorized) return { success: false, message: teamRequiredMessage };
@@ -169,6 +200,7 @@ exports.main = async (event = {}) => {
       case 'whitelistApplicationApprove': return await whitelist.whitelistApplicationApprove(openid, data);
       case 'whitelistApplicationReject': return await whitelist.whitelistApplicationReject(openid, data);
       case 'geocodePromoters': return await promoterMap.geocodePromoters(scopeData(data), openid);
+      case 'geocodeRecord': return await promoterMap.geocodeRecordById(data && data.id, { auto: false });
       case 'deleteAccount': return await whitelist.deleteAccount(openid);
       default: return { success: false, message: 'Unknown action' };
     }

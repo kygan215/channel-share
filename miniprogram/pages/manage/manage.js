@@ -196,7 +196,7 @@ Page({
       return;
     }
 
-    // Viewer（白名单用户）：完整操作权限，看到全部数据
+    // Viewer（白名单用户）：可查看团队数据；资料编辑/删除仅限自己创建的记录
     if (auth.isViewer || hasTeamDataAccess(auth)) {
       const settings = getSettings();
       this.setData({
@@ -608,6 +608,12 @@ Page({
     }
 
     const id = Number(e.currentTarget.dataset.id);
+    const record = this.data.allData.find(item => item.id === id);
+    if (!record) return;
+    if (this.data.userRole !== 'admin' && record.creatorUserId !== this.data.currentUserId) {
+      wx.showToast({ title: '仅管理员可编辑团队资料', icon: 'none' });
+      return;
+    }
     wx.navigateTo({ url: `/pages/add/add?id=${id}` });
   },
 
@@ -832,6 +838,10 @@ Page({
     const id = Number(e.currentTarget.dataset.id);
     const record = this.data.allData.find(item => item.id === id);
     if (!record) return;
+    if (this.data.userRole !== 'admin' && record.creatorUserId !== this.data.currentUserId) {
+      wx.showToast({ title: '仅管理员可删除团队资料', icon: 'none' });
+      return;
+    }
 
     wx.showModal({
       title: '确认删除',

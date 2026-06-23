@@ -395,12 +395,12 @@
         </view>
 
         <!-- ===== 编辑/删除行 ===== -->
-        <view class="card-actions" wx:if="{{canEdit || canDelete}}">
-          <button wx:if="{{canEdit}}" class="action-btn btn-edit" data-id="{{sub.id}}" bindtap="editItem">
+        <view class="card-actions" wx:if="{{(canEdit || canDelete) && (userRole === 'admin' || sub._isCreator)}}">
+          <button wx:if="{{canEdit && (userRole === 'admin' || sub._isCreator)}}" class="action-btn btn-edit" data-id="{{sub.id}}" bindtap="editItem">
             <text class="action-icon">✏️</text>
             <text>编辑</text>
           </button>
-          <button wx:if="{{canDelete}}" class="action-btn btn-delete" data-id="{{sub.id}}" bindtap="deleteSingle">
+          <button wx:if="{{canDelete && (userRole === 'admin' || sub._isCreator)}}" class="action-btn btn-delete" data-id="{{sub.id}}" bindtap="deleteSingle">
             <text class="action-icon">🗑️</text>
             <text>删除</text>
           </button>
