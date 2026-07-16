@@ -4,6 +4,11 @@
       "name": "autoExpireHired",
       "type": "timer",
       "config": "0 10 2 * * * *"
+    },
+    {
+      "name": "autoGeocodePromoters",
+      "type": "timer",
+      "config": "0 */10 * * * * *"
     }
   ]
 }

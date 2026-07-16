@@ -19,9 +19,9 @@ function buildRegionText(province, city, district) {
   return [province, city, district].filter(Boolean).join('');
 }
 
-function buildPersonalTag(province, city, district, position, realName) {
+function buildPersonalTag(province, city, district, department, position, realName) {
   const regionText = buildRegionText(province, city, district);
-  return [regionText, position, realName].filter(Boolean).join('');
+  return [regionText, department, position, realName].filter(Boolean).join('');
 }
 
 async function uploadAvatarIfNeeded(filePath) {
@@ -88,6 +88,7 @@ Page({
     realName: '',
     avatarInitial: '?',
     avatarUrl: '',
+    department: '',
     position: '',
     region: '',
     province: '',
@@ -100,6 +101,7 @@ Page({
     setupNickname: '',
     setupRealName: '',
     setupAvatarUrl: '',
+    setupDepartment: '',
     setupPosition: '',
     setupRegion: '',
     setupProvinceList: [],
@@ -147,11 +149,12 @@ Page({
     const province = userInfo.province || userInfo.region || '';
     const city = userInfo.city || '';
     const district = userInfo.district || '';
+    const department = userInfo.department || userInfo.channelDepartment || '';
     const position = userInfo.position || '';
     const regionLabel = buildRegionLabel(province, city, district);
-    const personalTag = buildPersonalTag(province, city, district, position, realName);
+    const personalTag = buildPersonalTag(province, city, district, department, position, realName);
     const initialSource = nickname || realName || '?';
-    const profileComplete = !!(nickname && realName && position && province);
+    const profileComplete = !!(nickname && realName && department && position && province);
 
     this.setData({
       isLoggedIn: !!userInfo.openid,
@@ -161,6 +164,7 @@ Page({
       realName,
       avatarInitial: initialSource.slice(0, 1),
       avatarUrl: userInfo.avatarUrl || userInfo.wechatAvatarUrl || '',
+      department,
       position,
       region: province,
       province,
@@ -221,6 +225,7 @@ Page({
       setupNickname: userInfo.nickname || userInfo.wechatNickname || '',
       setupRealName: userInfo.realName || '',
       setupAvatarUrl: userInfo.avatarUrl || userInfo.wechatAvatarUrl || '',
+      setupDepartment: userInfo.department || userInfo.channelDepartment || '',
       setupPosition: userInfo.position || '',
       setupRegion: province,
       setupProvinceList: provinceList,
@@ -373,6 +378,10 @@ Page({
     this.setData({ setupRealName: e.detail.value });
   },
 
+  onSetupDepartmentInput(e) {
+    this.setData({ setupDepartment: e.detail.value });
+  },
+
   onSetupPositionInput(e) {
     this.setData({ setupPosition: e.detail.value });
   },
@@ -457,6 +466,7 @@ Page({
   async confirmCreateAccount() {
     const nickname = clean(this.data.setupNickname);
     const realName = clean(this.data.setupRealName);
+    const department = clean(this.data.setupDepartment);
     const position = clean(this.data.setupPosition);
     const province = clean(this.data.setupRegion);
     const city = clean(this.data.setupCity);
@@ -468,6 +478,10 @@ Page({
     }
     if (!realName) {
       wx.showToast({ title: '请输入真实姓名', icon: 'none' });
+      return;
+    }
+    if (!department) {
+      wx.showToast({ title: '请输入渠道/部门', icon: 'none' });
       return;
     }
     if (!position) {
@@ -491,6 +505,8 @@ Page({
         nickname,
         realName,
         avatarUrl,
+        department,
+        channelDepartment: department,
         position,
         region: province,
         province,
@@ -565,6 +581,26 @@ Page({
         }
         this.updateUserInfo({ realName: value });
         wx.showToast({ title: '真实姓名已更新', icon: 'success' });
+      },
+    });
+  },
+
+  editDepartment() {
+    wx.showModal({
+      title: '修改渠道/部门',
+      content: ' ',
+      editable: true,
+      placeholderText: this.data.department || '输入渠道或部门',
+      confirmText: '确定',
+      success: (res) => {
+        const value = clean(res.content);
+        if (!res.confirm) return;
+        if (!value) {
+          wx.showToast({ title: '渠道/部门不能为空', icon: 'none' });
+          return;
+        }
+        this.updateUserInfo({ department: value, channelDepartment: value });
+        wx.showToast({ title: '渠道/部门已更新', icon: 'success' });
       },
     });
   },

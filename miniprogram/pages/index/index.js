@@ -230,6 +230,11 @@ Page({
     wx.navigateTo({ url: '/pages/manage/manage' });
   },
 
+  goToMap() {
+    if (!this.requireAuthorizedData('请先登录并提交授权申请')) return;
+    wx.navigateTo({ url: '/pages/promoter-map/promoter-map' });
+  },
+
   goToSettings() {
     wx.navigateTo({ url: '/pages/settings/settings' });
   },

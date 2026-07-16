@@ -53,7 +53,9 @@ function processData(options) {
     const searchableText = [
       item.sn, item.name, item.province, item.city, item.district,
       item.street, item.phone, item.wechat, item.age, item.remark,
-      item.baseSalary, item.recorderNickname, item.recorderPosition,
+      item.baseSalary, item.recorderNickname,
+      item.recorderDepartment, item.recorderChannelDepartment,
+      item.recorderPosition,
       item.blacklisted ? '风险标记' : '',
       item.quality ? '优质 优质临促' : '',
       item.hired ? '合作中 聘用中' : '',
@@ -177,7 +179,7 @@ function exportToCSV(groupedData) {
 
   if (records.length === 0) return false;
 
-  const headers = ['序号', '姓名', '年龄', '省份', '城市', '区/镇', '乡/县/镇/街道', '电话', '微信号', '卖场经验', '底薪(元/天)', '备注', '内部标注', '聘用状态', '记录人', '记录人职位', '健康证', '备注数'];
+  const headers = ['序号', '姓名', '年龄', '省份', '城市', '区/镇', '乡/县/镇/街道', '电话', '微信号', '卖场经验', '底薪(元/天)', '备注', '内部标注', '聘用状态', '记录人', '记录人渠道/部门', '记录人职位', '健康证', '备注数'];
   const rows = records.map((r) => {
     const healthCertStatus = r.healthCert
       ? ({ none: '未上传', pending: '待审核', approved: '已认证', rejected: '已驳回' }[r.healthCert.status] || '未上传')
@@ -190,7 +192,9 @@ function exportToCSV(groupedData) {
       r.phone || '', r.wechat || '',
       (r.kaTags || []).join('、'), r.baseSalary || '', r.remark || '',
       internalTag, hireStatus,
-      r.recorderNickname || '', r.recorderPosition || '',
+      r.recorderNickname || '',
+      r.recorderDepartment || r.recorderChannelDepartment || '',
+      r.recorderPosition || '',
       healthCertStatus, (r.comments || []).length,
     ];
   });

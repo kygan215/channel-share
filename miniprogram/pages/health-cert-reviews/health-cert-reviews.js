@@ -46,6 +46,7 @@ function decorateRecord(record) {
     _profileLine: [
       regionText || '未填写区域',
       record.phone || '未填写电话',
+      record.recorderDepartment || '未填写渠道/部门',
       record.recorderName || record.creatorUserId || '未记录上传人',
     ].filter(Boolean).join(' · '),
     _storesText: record.stores || '未填写卖场经验',
@@ -149,6 +150,7 @@ Page({
         item.phone,
         item._regionText,
         item._storesText,
+        item.recorderDepartment,
         item.recorderName,
         item.creatorUserId,
         item._healthCertFileName,

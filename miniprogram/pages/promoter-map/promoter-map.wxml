@@ -1,0 +1,214 @@
+<view class="map-page">
+  <map
+    id="promoterMap"
+    class="promoter-map"
+    latitude="{{latitude}}"
+    longitude="{{longitude}}"
+    scale="{{scale}}"
+    markers="{{mapMarkers}}"
+    circles="{{circles}}"
+    show-compass
+    enable-zoom
+    enable-scroll
+    enable-rotate="{{false}}"
+    bindmarkertap="onMarkerTap"
+    bindregionchange="onRegionChange"
+  />
+
+  <view class="top-panel">
+    <view class="address-row">
+      <view class="address-input-wrap">
+        <text class="address-icon">⌕</text>
+        <input
+          class="address-input"
+          placeholder="输入精确门店地址"
+          placeholder-class="address-placeholder"
+          value="{{searchAddress}}"
+          bindinput="onAddressInput"
+          confirm-type="search"
+          bindconfirm="onSearchTap"
+        />
+        <text wx:if="{{searchAddress}}" class="address-clear" bindtap="clearSearch">×</text>
+      </view>
+      <button class="search-btn" loading="{{searchButtonLoading}}" bindtap="onSearchTap">搜索</button>
+    </view>
+    <view class="radius-row">
+      <view
+        wx:for="{{radiusOptions}}"
+        wx:key="value"
+        class="{{item.className}}"
+        data-value="{{item.value}}"
+        bindtap="onRadiusTap"
+      >{{item.label}}</view>
+      <view class="{{customRadiusClass}}">
+        <input
+          class="custom-radius-input"
+          type="number"
+          placeholder="自定义米"
+          value="{{customRadiusText}}"
+          bindinput="onCustomRadiusInput"
+          confirm-type="done"
+          bindconfirm="onSearchTap"
+        />
+      </view>
+    </view>
+    <view class="filter-row">
+      <view
+        wx:for="{{statusOptions}}"
+        wx:key="key"
+        class="{{item.className}}"
+        data-key="{{item.key}}"
+        bindtap="onStatusFilterTap"
+      >{{item.label}}</view>
+    </view>
+    <view class="summary-row">
+      <view class="summary-item">
+        <text class="summary-num">{{summaryCount}}</text>
+        <text class="summary-label">{{summaryLabel}}</text>
+      </view>
+      <view class="summary-item">
+        <text class="summary-num">{{pending}}</text>
+        <text class="summary-label">待补全</text>
+      </view>
+      <view class="summary-item">
+        <text class="summary-num">{{total}}</text>
+        <text class="summary-label">总记录</text>
+      </view>
+    </view>
+  </view>
+
+  <view wx:if="{{loading}}" class="loading-mask">
+    <view class="loading-card">
+      <view class="loading-dot"></view>
+      <text class="loading-text">加载地图数据...</text>
+    </view>
+  </view>
+
+  <view wx:if="{{showNoAuthPanel}}" class="empty-panel">
+    <text class="empty-title">暂无权限</text>
+    <text class="empty-desc">请先登录并完成授权申请</text>
+  </view>
+
+  <view wx:if="{{showAuthorizedEmptyPanel}}" class="empty-panel">
+    <text class="empty-title">{{emptyTitle}}</text>
+    <text class="empty-desc">{{emptyDesc}}</text>
+  </view>
+
+  <view class="bottom-panel">
+    <view class="panel-handle"></view>
+
+    <view wx:if="{{selectedRecord}}" class="record-card">
+      <view class="record-head">
+        <view class="record-avatar">{{selectedRecord.avatarCharText}}</view>
+        <view class="record-main">
+          <text class="record-name">{{selectedRecord.name}}</text>
+          <text class="record-address">{{selectedRecord.addressText}}</text>
+        </view>
+        <text class="record-close" bindtap="clearSelected">×</text>
+      </view>
+      <view class="record-tags">
+        <text wx:if="{{selectedRecord.hired}}" class="record-tag active">在岗</text>
+        <text wx:if="{{selectedRecord.whitelisted}}" class="record-tag whitelist">白名单</text>
+        <text wx:if="{{selectedRecord.quality}}" class="record-tag quality">优质</text>
+        <text wx:if="{{selectedRecord.blacklisted}}" class="record-tag risk">风险</text>
+        <text wx:if="{{selectedRecord.distanceText}}" class="record-tag distance">{{selectedRecord.distanceText}}</text>
+        <text wx:if="{{selectedRecord.approximate}}" class="record-tag rough">粗略定位{{selectedRecordAccuracyText}}</text>
+        <text wx:if="{{selectedRecord.overlapCount > 1}}" class="record-tag neutral">重叠 {{selectedRecord.overlapIndex}}/{{selectedRecord.overlapCount}}</text>
+      </view>
+      <view wx:if="{{selectedRecord.phone || selectedRecord.wechat}}" class="contact-list">
+        <view
+          wx:if="{{selectedRecord.phone}}"
+          class="contact-row"
+          data-value="{{selectedRecord.phone}}"
+          data-label="手机号"
+          bindlongpress="copyContact"
+        >
+          <view class="contact-main">
+            <text class="contact-label">手机号</text>
+            <text class="contact-value" selectable user-select>{{selectedRecord.phone}}</text>
+          </view>
+          <view class="contact-actions">
+            <button
+              class="contact-btn secondary"
+              data-value="{{selectedRecord.phone}}"
+              data-label="手机号"
+              bindtap="copyContact"
+            >复制</button>
+            <button
+              class="contact-btn primary"
+              data-phone="{{selectedRecord.phone}}"
+              bindtap="callPhone"
+            >拨打</button>
+          </view>
+        </view>
+        <view
+          wx:if="{{selectedRecord.wechat}}"
+          class="contact-row"
+          data-value="{{selectedRecord.wechat}}"
+          data-label="微信号"
+          bindlongpress="copyContact"
+        >
+          <view class="contact-main">
+            <text class="contact-label">微信号</text>
+            <text class="contact-value" selectable user-select>{{selectedRecord.wechat}}</text>
+          </view>
+          <view class="contact-actions">
+            <button
+              class="contact-btn primary"
+              data-value="{{selectedRecord.wechat}}"
+              data-label="微信号"
+              bindtap="copyContact"
+            >复制微信号</button>
+          </view>
+        </view>
+      </view>
+      <view class="record-action-row">
+        <button class="record-action secondary" bindtap="viewRecord">查看资料</button>
+        <button wx:if="{{isAdmin}}" class="record-action primary" bindtap="editRecord">编辑资料</button>
+      </view>
+    </view>
+
+    <view wx:else class="map-actions">
+      <view class="map-status">
+        <text class="status-title">促销员地图</text>
+        <text wx:if="{{searchSummary}}" class="status-summary">{{searchSummary}}</text>
+        <text class="status-desc">{{statusDesc}}</text>
+        <text wx:if="{{showGeocodeProgress}}" class="status-time">{{geocodeProgressText}}</text>
+        <text wx:if="{{updatedAtText}}" class="status-time">更新 {{updatedAtText}}</text>
+      </view>
+      <scroll-view wx:if="{{showResultList}}" class="result-list" scroll-y>
+        <view
+          wx:for="{{resultList}}"
+          wx:key="id"
+          class="result-item"
+          data-id="{{item.id}}"
+          bindtap="onResultTap"
+        >
+          <view class="result-avatar">{{item.avatarCharText}}</view>
+          <view class="result-main">
+            <view class="result-title-row">
+              <text class="result-name">{{item.name}}</text>
+              <text wx:if="{{item.distanceText}}" class="result-distance">{{item.distanceText}}</text>
+            </view>
+            <text class="result-address">{{item.addressText}}</text>
+            <view class="result-tags">
+              <text wx:if="{{item.hired}}" class="mini-tag active">在岗</text>
+              <text wx:if="{{item.whitelisted}}" class="mini-tag whitelist">白名单</text>
+              <text wx:if="{{item.quality}}" class="mini-tag quality">优质</text>
+              <text wx:if="{{item.blacklisted}}" class="mini-tag risk">风险</text>
+              <text wx:if="{{item.approximate}}" class="mini-tag rough">粗略</text>
+            </view>
+          </view>
+        </view>
+      </scroll-view>
+      <view class="action-row">
+        <button class="action-btn secondary" bindtap="includeAllMarkers">查看全部</button>
+        <button wx:if="{{searchMode}}" class="action-btn secondary" bindtap="clearSearch">清除搜索</button>
+        <button wx:if="{{isAdmin}}" class="action-btn primary" loading="{{geocoding}}" bindtap="onGeocodeTap">补全坐标</button>
+      </view>
+      <view wx:if="{{showWarningLine}}" class="warning-line">
+        <text>{{warningText}}</text>
+      </view>
+    </view>
+  </view>
+</view>

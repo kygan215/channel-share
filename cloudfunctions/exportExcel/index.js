@@ -77,7 +77,7 @@ exports.main = async (event, context) => {
     // 第一行为表头（与 add 表单和 import 模板的所有字段对齐）
     const excelData = [
       ['序号', '姓名', '年龄', '省份', '城市', '区/镇', '乡/县/镇/街道', '电话', '微信号',
-       '卖场经验', '底薪(元/天)', '备注', '内部标注', '聘用状态', '记录人', '记录人职位',
+       '卖场经验', '底薪(元/天)', '备注', '内部标注', '聘用状态', '记录人', '记录人渠道/部门', '记录人职位',
        '健康证', '备注数'],
     ];
 
@@ -107,6 +107,7 @@ exports.main = async (event, context) => {
         internalTag,
         hireStatus,
         item.recorderNickname || '',
+        item.recorderDepartment || item.recorderChannelDepartment || '',
         item.recorderPosition || '',
         healthCertStatus,
         (item.comments || []).length,

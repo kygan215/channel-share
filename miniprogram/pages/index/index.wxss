@@ -15,9 +15,9 @@
 
 .hero {
   position: relative;
-  padding: 56rpx 32rpx 0;
+  padding: 56rpx 32rpx 28rpx;
   overflow: hidden;
-  min-height: 280rpx;
+  min-height: 336rpx;
 }
 
 /* 背景图片铺满 */
@@ -52,7 +52,7 @@
   justify-content: space-between;
   position: relative;
   z-index: 1;
-  padding-bottom: 60rpx;
+  padding-bottom: 42rpx;
 }
 
 .hero-brand {
@@ -110,6 +110,70 @@
   color: #fff;
   font-weight: 600;
   text-shadow: 0 2rpx 6rpx rgba(0, 0, 0, 0.3);
+}
+
+.hero-map-card {
+  position: relative;
+  z-index: 1;
+  min-height: 96rpx;
+  padding: 18rpx 20rpx;
+  border-radius: 18rpx;
+  background: rgba(247, 255, 246, 0.68);
+  border: 2rpx solid rgba(255, 255, 255, 0.32);
+  box-shadow: 0 8rpx 28rpx rgba(14, 80, 22, 0.18);
+  display: flex;
+  align-items: center;
+  gap: 18rpx;
+  box-sizing: border-box;
+  backdrop-filter: blur(14rpx);
+}
+
+.hero-map-card-hover {
+  opacity: 0.9;
+  transform: scale(0.98);
+}
+
+.hero-map-icon {
+  width: 64rpx;
+  height: 64rpx;
+  border-radius: 16rpx;
+  background: rgba(255, 255, 255, 0.7);
+  color: #07c160;
+  font-size: 36rpx;
+  line-height: 64rpx;
+  text-align: center;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.hero-map-copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6rpx;
+}
+
+.hero-map-title {
+  font-size: var(--font-lg);
+  font-weight: 800;
+  color: #173f20;
+  line-height: 1.2;
+}
+
+.hero-map-desc {
+  font-size: var(--font-xs);
+  color: rgba(23, 63, 32, 0.64);
+  line-height: 1.35;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hero-map-arrow {
+  font-size: 40rpx;
+  color: rgba(23, 63, 32, 0.52);
+  flex-shrink: 0;
 }
 
 .scope-banner {

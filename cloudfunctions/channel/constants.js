@@ -44,6 +44,7 @@ const actionPermissions = {
   whitelistApplicationList: ['admin'],
   whitelistApplicationApprove: ['admin'],
   whitelistApplicationReject: ['admin'],
+  mapConfigCheck: ['admin'],
 };
 
 module.exports = {

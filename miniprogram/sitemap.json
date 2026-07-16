@@ -23,6 +23,10 @@
     },
     {
       "action": "disallow",
+      "page": "pages/promoter-map/promoter-map"
+    },
+    {
+      "action": "disallow",
       "page": "pages/settings/settings"
     },
     {

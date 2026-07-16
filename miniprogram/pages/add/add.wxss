@@ -16,6 +16,28 @@
   box-shadow: var(--shadow-md);
 }
 
+.form-card.read-only .text-input,
+.form-card.read-only .search-input,
+.form-card.read-only .text-area,
+.form-card.read-only .ka-custom-input {
+  color: var(--gray-8);
+  background: var(--gray-1);
+  border-color: transparent;
+}
+
+.form-card.read-only .tag,
+.form-card.read-only .ka-tag-option,
+.form-card.read-only .tag-toggle {
+  opacity: 0.72;
+}
+
+.form-card.read-only .tag.active,
+.form-card.read-only .ka-tag-option.active,
+.form-card.read-only .tag-toggle.active-black,
+.form-card.read-only .tag-toggle.active-gold {
+  opacity: 1;
+}
+
 /* ---- 快捷操作栏 ---- */
 .action-bar {
   margin-bottom: 32rpx;

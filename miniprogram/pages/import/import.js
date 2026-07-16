@@ -10,6 +10,8 @@ function buildRecorderMeta() {
   return {
     realName: userInfo.realName || userInfo.name || '',
     nickname: userInfo.nickname || userInfo.wechatNickname || '',
+    department: userInfo.department || userInfo.channelDepartment || '',
+    channelDepartment: userInfo.channelDepartment || userInfo.department || '',
     position: userInfo.position || '',
     province: userInfo.province || userInfo.region || '',
     city: userInfo.city || '',

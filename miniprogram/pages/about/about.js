@@ -1,7 +1,7 @@
 Page({
   data: {
     phone: '',
-    appVersion: 'v1.0.0',
+    appVersion: 'v1.1.0',
     systemInfo: '',
   },
 

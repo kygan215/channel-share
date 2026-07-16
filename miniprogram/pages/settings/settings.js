@@ -28,6 +28,8 @@ Page({
     wechatLoginBusy: false,
     applyReason: '',
     applicationPreview: '',
+    profileChecklist: [],
+    profileComplete: false,
 
     isAdmin: false,
     isAuthorized: false,
@@ -52,6 +54,7 @@ Page({
     this.loadSettings();
     this.loadPhone();
     this.loadLoginState();
+    this.loadProfileChecklist();
     await this.loadAdminInfo();
   },
 
@@ -151,6 +154,21 @@ Page({
     this.updateApplicationPreview();
   },
 
+  loadProfileChecklist() {
+    const profile = this.buildApplicantProfile();
+    const checklist = [
+      { key: 'realName', label: '真实姓名', value: profile.realName || '未填写', done: !!profile.realName },
+      { key: 'region', label: '负责区域', value: profile.regionText || '未填写', done: !!profile.region },
+      { key: 'department', label: '渠道/部门', value: profile.department || '未填写', done: !!profile.department },
+      { key: 'position', label: '职位', value: profile.position || '未填写', done: !!profile.position },
+      { key: 'phone', label: '手机号', value: this.data.phoneVerified && this.data.phone ? `${this.data.phone}（已验证）` : (this.data.phone || '可选'), done: true },
+    ];
+    const profileComplete = checklist
+      .filter(item => item.key !== 'phone')
+      .every(item => item.done);
+    this.setData({ profileChecklist: checklist, profileComplete });
+  },
+
   loadLoginState() {
     const userInfo = wx.getStorageSync('userInfo') || {};
     const loginMethod = userInfo.loginMethod === 'wechat' ? 'wechat' : '';
@@ -193,7 +211,67 @@ Page({
   onPhoneInput(e) {
     const nextPhone = String(e.detail.value || '').trim();
     this.setData({ phone: nextPhone });
+    const userInfo = wx.getStorageSync('userInfo') || {};
+    wx.setStorageSync('userInfo', {
+      ...userInfo,
+      phone: nextPhone,
+      phoneVerified: userInfo.phone === nextPhone ? !!userInfo.phoneVerified : false,
+    });
+    this.setData({ phoneVerified: userInfo.phone === nextPhone ? !!userInfo.phoneVerified : false });
     this.updateApplicationPreview();
+    this.loadProfileChecklist();
+  },
+
+  async onGetPhoneNumber(e) {
+    const detail = e.detail || {};
+    if (detail.errMsg && detail.errMsg.indexOf('ok') === -1) {
+      wx.showToast({ title: '已取消手机号授权，可手动填写', icon: 'none' });
+      return;
+    }
+    if (!detail.code) {
+      wx.showToast({ title: '未获取到手机号授权码，请手动填写', icon: 'none' });
+      return;
+    }
+
+    wx.showLoading({ title: '验证手机号...' });
+    try {
+      const res = await wx.cloud.callFunction({
+        name: 'channel',
+        data: { action: 'bindWechatPhone', data: { code: detail.code } },
+      });
+      wx.hideLoading();
+      const result = res.result || {};
+      if (!result.success) {
+        wx.showModal({
+          title: '手机号授权不可用',
+          content: result.message || '请手动填写手机号，管理员仍可按微信账号审批。',
+          showCancel: false,
+        });
+        return;
+      }
+
+      const userInfo = wx.getStorageSync('userInfo') || {};
+      wx.setStorageSync('userInfo', {
+        ...userInfo,
+        phone: result.phone || '',
+        phoneVerified: true,
+      });
+      this.setData({
+        phone: result.phone || '',
+        phoneVerified: true,
+      });
+      this.updateApplicationPreview();
+      this.loadProfileChecklist();
+      await this.loadAdminInfo();
+      wx.showToast({ title: '手机号已验证', icon: 'success' });
+    } catch (err) {
+      wx.hideLoading();
+      wx.showModal({
+        title: '手机号授权失败',
+        content: '请手动填写手机号，管理员仍可按微信账号审批。',
+        showCancel: false,
+      });
+    }
   },
 
   toggleLoginAgree() {
@@ -332,6 +410,7 @@ Page({
         loginReady: true,
       });
       await this.loadAdminInfo();
+      this.loadProfileChecklist();
       wx.showModal({
         title: '微信登录成功',
         content: this.data.isAuthorized
@@ -365,18 +444,23 @@ Page({
     const city = userInfo.city || '';
     const district = userInfo.district || '';
     const region = [province, city, district].filter(Boolean).join('');
+    const regionText = [province, city, district].filter(Boolean).join(' / ');
+    const department = userInfo.department || userInfo.channelDepartment || '';
     const position = userInfo.position || userInfo.jobTitle || userInfo.roleName || '';
     const realName = userInfo.realName || userInfo.trueName || '';
-    const personalTag = [region, position, realName].filter(Boolean).join('');
+    const personalTag = [region, department, position, realName].filter(Boolean).join('');
     return {
       userInfo,
       nickname: userInfo.nickname || userInfo.wechatNickname || '',
       realName,
+      department,
+      channelDepartment: userInfo.channelDepartment || userInfo.department || '',
       position,
       province,
       city,
       district,
       region,
+      regionText,
       personalTag,
     };
   },
@@ -435,10 +519,10 @@ Page({
       wx.showToast({ title: '手机号格式不正确', icon: 'none' });
       return;
     }
-    if (!profile.position || !profile.region || !profile.realName) {
+    if (!profile.position || !profile.region || !profile.department || !profile.realName) {
       wx.showModal({
         title: '请先完善资料',
-        content: '申请授权需要先在“我的”页面填写区域、职位和真实姓名。',
+        content: '申请授权需要先在“我的”页面填写区域、渠道/部门、职位和真实姓名。',
         confirmText: '去完善',
         success: (res) => {
           if (res.confirm) this.goToMyProfile();
@@ -461,6 +545,8 @@ Page({
         loginMethod: 'wechat',
         nickname: profile.nickname,
         realName: profile.realName,
+        department: profile.department,
+        channelDepartment: profile.channelDepartment || profile.department,
         position: profile.position,
         region: profile.region,
         province: profile.province,
@@ -483,6 +569,7 @@ Page({
         this.setData({ applyReason: '' });
         this.updateApplicationPreview();
         await this.loadAdminInfo();
+        this.loadProfileChecklist();
       } else {
         wx.showToast({ title: result.message || '提交失败', icon: 'none' });
       }
