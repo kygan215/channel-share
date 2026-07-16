@@ -8,6 +8,7 @@ const xlsx = require('./xlsx');
 const healthCert = require('./healthCert');
 const whitelist = require('./whitelist');
 const promoterMap = require('./map');
+const wecom = require('./wecom');
 
 const cloud = require('wx-server-sdk');
 
@@ -57,6 +58,14 @@ exports.main = async (event = {}) => {
       return { success: false, message: '无法识别当前用户身份' };
     }
 
+    if (action === 'bindWechatPhone') {
+      return await whitelist.bindWechatPhone(openid, data);
+    }
+
+    if (action === 'wecomLogin') {
+      return await wecom.login(openid, data);
+    }
+
     if (publicActions.includes(action)) {
       switch (action) {
         case 'sendPhoneCode': return await whitelist.sendPhoneCode(openid, data);
@@ -71,10 +80,12 @@ exports.main = async (event = {}) => {
     }
 
     const userRole = await auth.getUserRole(openid);
-    const isTeamAuthorized = userRole === 'admin' || userRole === 'viewer';
+    const isTeamAuthorized = userRole === 'admin'
+      || userRole === 'viewer'
+      || userRole === 'wecom_viewer';
     const isAdmin = userRole === 'admin';
-    const isMember = isTeamAuthorized || await auth.isBasicMember(openid);
-    const basicRequiredMessage = '请先登录并绑定手机号';
+    const isMember = !!openid;
+    const basicRequiredMessage = '请先使用微信登录';
     const teamRequiredMessage = '无团队数据权限，请联系管理员';
     const scopeData = (payload = {}) => ({
       ...payload,
@@ -201,6 +212,7 @@ exports.main = async (event = {}) => {
       case 'whitelistApplicationReject': return await whitelist.whitelistApplicationReject(openid, data);
       case 'geocodePromoters': return await promoterMap.geocodePromoters(scopeData(data), openid);
       case 'geocodeRecord': return await promoterMap.geocodeRecordById(data && data.id, { auto: false });
+      case 'mapConfigCheck': return await promoterMap.checkMapConfig(data);
       case 'deleteAccount': return await whitelist.deleteAccount(openid);
       default: return { success: false, message: 'Unknown action' };
     }

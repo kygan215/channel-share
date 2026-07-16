@@ -627,16 +627,6 @@ Page({
     wx.navigateTo({ url: '/pages/add/add' });
   },
 
-  goToMap() {
-    if (!requireActiveSession('请先登录后再查看地图')) return;
-    if (!['admin', 'viewer', 'member'].includes(this.data.userRole)) {
-      wx.showToast({ title: '请先登录并申请授权', icon: 'none' });
-      return;
-    }
-
-    wx.navigateTo({ url: '/pages/promoter-map/promoter-map' });
-  },
-
   goToSettings() {
     wx.navigateTo({ url: '/pages/settings/settings' });
   },
@@ -645,7 +635,13 @@ Page({
 
   getHireIdentity() {
     const userInfo = wx.getStorageSync('userInfo') || {};
-    const parts = [userInfo.province, userInfo.city, userInfo.position, userInfo.nickname || userInfo.wechatNickname].filter(Boolean);
+    const parts = [
+      userInfo.province,
+      userInfo.city,
+      userInfo.department || userInfo.channelDepartment,
+      userInfo.position,
+      userInfo.nickname || userInfo.wechatNickname,
+    ].filter(Boolean);
     return parts.join(' · ') || '未知用户';
   },
 

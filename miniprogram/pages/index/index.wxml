@@ -16,6 +16,14 @@
         <text class="hero-export-text">导出</text>
       </view>
     </view>
+    <view wx:if="{{authorized}}" class="hero-map-card" bindtap="goToMap" hover-class="hero-map-card-hover">
+      <view class="hero-map-icon">⌖</view>
+      <view class="hero-map-copy">
+        <text class="hero-map-title">地图可视化分析</text>
+        <text class="hero-map-desc">输入门店地址，搜索周边可用人员</text>
+      </view>
+      <text class="hero-map-arrow">›</text>
+    </view>
   </view>
 
   <view wx:if="{{authorized && !isTeamAuthorized}}" class="scope-banner">
@@ -115,11 +123,11 @@
         <text class="privacy-title">隐私政策提示</text>
       </view>
       <view class="privacy-body">
-        <text class="privacy-intro">感谢您使用促销人员管理。本小程序仅供公司授权成员处理促销人员管理事项，请在下方仔细阅读并同意隐私条款：</text>
+        <text class="privacy-intro">感谢您使用促销人员管理。普通微信用户可管理自己创建的记录，企业微信已验证成员及经审批用户可按权限查看团队数据。请仔细阅读并同意隐私条款：</text>
         <view class="privacy-list">
           <text class="privacy-item">📌 信息收集：收集微信 OpenID、授权成员资料及经确认后录入的促销人员信息</text>
           <text class="privacy-item">📌 信息使用：仅用于公司内部促销人员资料维护、排班协作、数据统计与权限管理</text>
-          <text class="privacy-item">📌 数据安全：人员数据仅对授权成员开放，存储于微信云开发数据库并采取安全措施保护</text>
+          <text class="privacy-item">📌 数据安全：普通用户仅可访问自己创建的记录，团队数据仅向已验证或已审批成员开放</text>
           <text class="privacy-item">📌 用户权利：您可在"我的"页面查看和编辑您的个人信息</text>
         </view>
         <view class="privacy-link" bindtap="goToPrivacy" hover-class="hover-opacity">

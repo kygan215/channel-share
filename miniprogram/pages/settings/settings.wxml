@@ -79,75 +79,122 @@
 
   <view class="section slide-up">
     <view class="section-header">
-      <text class="section-title">登录与授权申请</text>
-      <text class="section-desc">同意条款后使用微信身份登录；提交申请后由管理员审批团队权限</text>
+      <text class="section-title">内部身份认证</text>
+      <text class="section-desc">微信快捷登录、资料核验、授权申请一次看清；提交后由管理员审批</text>
+    </view>
+
+    <view class="identity-hero">
+      <view class="identity-head">
+        <view>
+          <text class="identity-kicker">公司内部工具</text>
+          <text class="identity-title">{{loginReady ? (isAuthorized ? '已开通团队权限' : '身份已识别，等待授权') : '请先完成微信快捷登录'}}</text>
+        </view>
+        <text class="identity-badge {{isAuthorized ? 'success' : (loginReady ? 'pending' : '')}}">{{isAuthorized ? '已授权' : (loginReady ? '待审批' : '未登录')}}</text>
+      </view>
+
+      <view class="identity-steps">
+        <view class="identity-step {{loginReady ? 'done' : 'current'}}">
+          <text class="step-index">{{loginReady ? '✓' : '1'}}</text>
+          <text class="step-label">微信登录</text>
+        </view>
+        <view class="identity-step {{loginReady && profileComplete ? 'done' : (loginReady ? 'current' : 'wait')}}">
+          <text class="step-index">{{loginReady && profileComplete ? '✓' : '2'}}</text>
+          <text class="step-label">完善资料</text>
+        </view>
+        <view class="identity-step {{isAuthorized ? 'done' : (loginReady && profileComplete ? 'current' : 'wait')}}">
+          <text class="step-index">{{isAuthorized ? '✓' : '3'}}</text>
+          <text class="step-label">提交审批</text>
+        </view>
+        <view class="identity-step {{isAuthorized ? 'done' : 'wait'}}">
+          <text class="step-index">{{isAuthorized ? '✓' : '4'}}</text>
+          <text class="step-label">团队权限</text>
+        </view>
+      </view>
     </view>
 
     <view wx:if="{{!loginReady}}" class="login-flow">
       <view class="terms-box">
-        <text class="terms-title">登录前请阅读并同意</text>
-        <text class="terms-text">本工具用于公司内部促销人员管理。登录后，我们会处理你的微信 OpenID、登录方式、姓名、职位、区域及授权申请内容，用于身份识别、权限审批、安全审计和业务协作。未同意将无法登录和提交授权申请。</text>
-        <view class="terms-links">
-          <text class="terms-link" bindtap="goToAgreement">《用户协议》</text>
-          <text class="terms-link" bindtap="goToPrivacy">《隐私政策》</text>
+        <view class="terms-main">
+          <text class="terms-title">登录前请阅读并同意</text>
+          <text class="terms-text">我们会处理你的微信 OpenID、登录方式、姓名、渠道/部门、职位、区域及授权申请内容，用于身份识别、权限审批、安全审计和业务协作。</text>
+          <view class="terms-links">
+            <text class="terms-link" bindtap="goToAgreement">《用户协议》</text>
+            <text class="terms-link" bindtap="goToPrivacy">《隐私政策》</text>
+          </view>
         </view>
         <view class="terms-check" bindtap="toggleLoginAgree">
           <view class="terms-checkbox {{loginAgreed ? 'checked' : ''}}">
             <text wx:if="{{loginAgreed}}">✓</text>
           </view>
-          <text class="terms-check-text">我已阅读并同意上述条款</text>
+          <text class="terms-check-text">已同意</text>
         </view>
       </view>
 
-      <view wx:if="{{!loginAgreed}}" class="login-method-tip">同意条款后可选择登录方式</view>
+      <view class="login-panel">
+        <view>
+          <text class="login-panel-title">微信快捷登录</text>
+          <text class="login-panel-desc">使用当前微信作为账号标识；登录后补齐资料并提交团队权限申请。</text>
+        </view>
+        <button class="login-submit" disabled="{{!loginAgreed}}" loading="{{wechatLoginBusy}}" bindtap="loginWithWechat">微信快捷登录</button>
+      </view>
+    </view>
 
-      <view wx:else class="login-methods">
-        <view class="login-method {{loginMode === 'wechat' ? 'active' : ''}}" data-mode="wechat" bindtap="selectLoginMode">
-          <view class="login-method-main">
-            <text class="login-method-title">微信快捷登录</text>
-            <text class="login-method-desc">使用当前微信身份登录，提交资料后等待管理员审批</text>
+    <view wx:else class="identity-body">
+      <view class="login-status">
+        <view>
+          <text class="login-status-title">当前身份</text>
+          <text class="login-status-desc">{{loginMethodText}}{{phoneVerified && phone ? ' · ' + phone : ''}}</text>
+        </view>
+        <text class="login-status-badge">{{isAuthorized ? '团队权限' : '待审批'}}</text>
+      </view>
+
+      <view class="profile-checklist">
+        <view class="apply-header">
+          <text class="apply-title">资料核验</text>
+          <text class="apply-desc">授权审批会按以下身份信息判断，请保持真实准确。</text>
+        </view>
+        <view wx:for="{{profileChecklist}}" wx:key="key" class="check-row">
+          <view class="check-main">
+            <text class="check-label">{{item.label}}</text>
+            <text class="check-value">{{item.value}}</text>
           </view>
-          <text class="login-method-mark">{{loginMode === 'wechat' ? '已选' : '选择'}}</text>
+          <text class="check-status {{item.done ? 'done' : 'missing'}}">{{item.done ? '已完成' : '待补充'}}</text>
         </view>
+        <button wx:if="{{!profileComplete}}" class="mini-btn profile-fix-btn" bindtap="goToMyProfile">去完善资料</button>
       </view>
 
-      <view wx:if="{{loginMode === 'wechat'}}" class="login-panel">
-        <text class="login-panel-title">微信快捷登录</text>
-        <text class="login-panel-desc">点击后会拉起微信资料授权，并使用微信 OpenID 作为账号标识。管理员审批后即可使用团队数据。</text>
-        <button class="login-submit" loading="{{wechatLoginBusy}}" bindtap="loginWithWechat">使用微信快捷登录</button>
+      <view class="phone-verify-box">
+        <view class="apply-header">
+          <text class="apply-title">手机号辅助核验</text>
+          <text class="apply-desc">手机号用于管理员核对身份；微信手机号授权失败时可手动填写。</text>
+        </view>
+        <view class="phone-action-row">
+          <button class="mini-btn primary-btn phone-auth-btn" open-type="getPhoneNumber" bindgetphonenumber="onGetPhoneNumber">微信授权手机号</button>
+          <text class="phone-state">{{phoneVerified ? '已验证' : '未验证'}}</text>
+        </view>
+        <input class="info-input apply-phone-input" placeholder="手机号（选填）" value="{{phone}}" bindinput="onPhoneInput" type="number" maxlength="11" />
       </view>
-    </view>
 
-    <view wx:else class="login-status">
-      <view>
-        <text class="login-status-title">已登录</text>
-        <text class="login-status-desc">{{loginMethodText}}{{phoneVerified && phone ? ' · ' + phone : ''}}</text>
-      </view>
-      <text class="login-status-badge">{{isAuthorized ? '团队权限' : '待审批'}}</text>
-    </view>
-
-    <view wx:if="{{loginReady && !isAuthorized}}" class="apply-box">
-      <view class="apply-header">
-        <text class="apply-title">申请加入授权名单</text>
-        <text class="apply-desc">这里申请的是团队数据权限。请完善“我的”页面中的区域、职位和真实姓名；管理员将按微信账号审批授权。</text>
-      </view>
-      <view class="apply-phone-row">
-        <input class="info-input apply-phone-input" placeholder="手机号（选填，便于管理员核验）" value="{{phone}}" bindinput="onPhoneInput" type="number" maxlength="11" />
-      </view>
-      <textarea
-        class="apply-textarea"
-        placeholder="填写申请原因，例如：负责本区域促销人员维护"
-        value="{{applyReason}}"
-        bindinput="onApplyReasonInput"
-        maxlength="120"
-      />
-      <view class="apply-preview">
-        <text class="apply-preview-label">申请理由预览</text>
-        <text class="apply-preview-text">{{applicationPreview}}</text>
-      </view>
-      <view class="apply-actions">
-        <button class="mini-btn" bindtap="goToMyProfile">完善资料</button>
-        <button class="mini-btn primary-btn apply-submit" bindtap="submitWhitelistApplication">提交申请</button>
+      <view wx:if="{{!isAuthorized}}" class="apply-box">
+        <view class="apply-header">
+          <text class="apply-title">申请加入授权名单</text>
+          <text class="apply-desc">管理员将按微信账号审批。资料完整后提交，审批通过即可使用团队数据。</text>
+        </view>
+        <textarea
+          class="apply-textarea"
+          placeholder="填写申请原因，例如：负责本区域促销人员维护"
+          value="{{applyReason}}"
+          bindinput="onApplyReasonInput"
+          maxlength="120"
+        />
+        <view class="apply-preview">
+          <text class="apply-preview-label">申请理由预览</text>
+          <text class="apply-preview-text">{{applicationPreview}}</text>
+        </view>
+        <view class="apply-actions">
+          <button class="mini-btn" bindtap="goToMyProfile">完善资料</button>
+          <button class="mini-btn primary-btn apply-submit" bindtap="submitWhitelistApplication">提交申请</button>
+        </view>
       </view>
     </view>
   </view>

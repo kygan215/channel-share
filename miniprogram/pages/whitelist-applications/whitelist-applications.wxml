@@ -15,7 +15,7 @@
         <text class="page-desc">集中处理成员加入授权名单的审批</text>
       </view>
       <view class="search-row">
-        <input class="search-input" placeholder="搜索手机号、姓名、区域、登录方式、原因" value="{{searchText}}" bindinput="onSearchInput" />
+        <input class="search-input" placeholder="搜索手机号、姓名、区域、渠道/部门、登录方式、原因" value="{{searchText}}" bindinput="onSearchInput" />
         <button wx:if="{{searchText}}" class="clear-btn" bindtap="clearSearch">清空</button>
       </view>
     </view>
@@ -107,6 +107,10 @@
         <view class="detail-row">
           <text class="detail-label">职位</text>
           <text class="detail-value">{{detail.position || '未填写'}}</text>
+        </view>
+        <view class="detail-row">
+          <text class="detail-label">渠道/部门</text>
+          <text class="detail-value">{{detail._departmentText}}</text>
         </view>
         <view class="detail-row">
           <text class="detail-label">区域</text>

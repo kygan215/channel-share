@@ -8,6 +8,7 @@
     "pages/import/import",
     "pages/manage/manage",
     "pages/promoter-map/promoter-map",
+    "pages/promoter-detail/promoter-detail",
     "pages/settings/settings",
     "pages/health-cert-reviews/health-cert-reviews",
     "pages/whitelist-applications/whitelist-applications",

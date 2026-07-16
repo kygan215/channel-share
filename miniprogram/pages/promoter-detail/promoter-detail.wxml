@@ -1,0 +1,84 @@
+<view class="detail-page">
+  <view wx:if="{{loading}}" class="state-card">
+    <view class="loading-dot"></view>
+    <text>正在加载资料...</text>
+  </view>
+
+  <view wx:elif="{{loadError}}" class="state-card error-card">
+    <text class="state-title">无法查看资料</text>
+    <text class="state-desc">{{loadError}}</text>
+  </view>
+
+  <block wx:elif="{{record}}">
+    <view class="profile-card">
+      <view class="avatar">{{record.avatarChar}}</view>
+      <view class="profile-main">
+        <view class="name-row">
+          <text class="name">{{record.name}}</text>
+          <text wx:if="{{record.sn}}" class="sn">#{{record.sn}}</text>
+        </view>
+        <text class="location">{{locationText}}</text>
+      </view>
+    </view>
+
+    <view class="status-row">
+      <text wx:if="{{record.hired}}" class="status-tag active">在岗</text>
+      <text wx:if="{{record.quality}}" class="status-tag quality">优质</text>
+      <text wx:if="{{record.blacklisted}}" class="status-tag risk">风险</text>
+      <text wx:if="{{!record.hired && !record.quality && !record.blacklisted}}" class="status-tag neutral">普通</text>
+    </view>
+
+    <view class="section-card">
+      <view class="section-title">联系方式</view>
+      <view wx:if="{{record.phone}}" class="contact-row" data-value="{{record.phone}}" data-label="手机号" bindlongpress="copyContact">
+        <view class="contact-main">
+          <text class="field-label">手机号</text>
+          <text class="contact-value" selectable user-select>{{record.phone}}</text>
+        </view>
+        <button class="small-btn light" data-value="{{record.phone}}" data-label="手机号" bindtap="copyContact">复制</button>
+        <button class="small-btn solid" data-phone="{{record.phone}}" bindtap="callPhone">拨打</button>
+      </view>
+      <view wx:if="{{record.wechat}}" class="contact-row" data-value="{{record.wechat}}" data-label="微信号" bindlongpress="copyContact">
+        <view class="contact-main">
+          <text class="field-label">微信号</text>
+          <text class="contact-value" selectable user-select>{{record.wechat}}</text>
+        </view>
+        <button class="small-btn solid wide" data-value="{{record.wechat}}" data-label="微信号" bindtap="copyContact">复制微信号</button>
+      </view>
+      <text wx:if="{{!hasContact}}" class="empty-text">暂未填写联系方式</text>
+    </view>
+
+    <view class="section-card">
+      <view class="section-title">基本资料</view>
+      <view class="info-row">
+        <text class="field-label">年龄</text>
+        <text class="field-value">{{record.age ? record.age + ' 岁' : '未填写'}}</text>
+      </view>
+      <view class="info-row">
+        <text class="field-label">所在区域</text>
+        <text class="field-value multi-line">{{locationText}}</text>
+      </view>
+      <view class="info-row">
+        <text class="field-label">参考底薪</text>
+        <text class="field-value">{{record.baseSalary || '未填写'}}</text>
+      </view>
+      <view wx:if="{{createdAtText}}" class="info-row">
+        <text class="field-label">录入时间</text>
+        <text class="field-value">{{createdAtText}}</text>
+      </view>
+    </view>
+
+    <view class="section-card">
+      <view class="section-title">卖场经验</view>
+      <view wx:if="{{hasExperience}}" class="tag-list">
+        <text wx:for="{{record.kaTags}}" wx:key="*this" class="experience-tag">{{item}}</text>
+      </view>
+      <text wx:else class="empty-text">暂未填写卖场经验</text>
+    </view>
+
+    <view class="section-card">
+      <view class="section-title">备注</view>
+      <text class="remark-text">{{record.remark || '暂无备注'}}</text>
+    </view>
+  </block>
+</view>

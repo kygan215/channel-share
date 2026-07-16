@@ -4,7 +4,10 @@ const { db } = require('./constants');
 const records = require('./records');
 
 const COLLECTION = 'channels';
-const GEOCODER_PATH = '/ws/geocoder/v1/';
+const GEOCODER_PATH = '/ws/geocoder/v1';
+const GEOCODER_PATH_WITH_SLASH = `${GEOCODER_PATH}/`;
+const PLACE_SEARCH_PATH = '/ws/place/v1/search';
+const PLACE_SEARCH_PATH_WITH_SLASH = `${PLACE_SEARCH_PATH}/`;
 const DEFAULT_BATCH_LIMIT = 1;
 const MAX_BATCH_LIMIT = 5;
 const REQUEST_TIMEOUT_MS = 800;
@@ -14,6 +17,14 @@ const DEFAULT_CENTER = { latitude: 35.8617, longitude: 104.1954 };
 const DEFAULT_RADIUS_METERS = 1000;
 const MIN_RADIUS_METERS = 50;
 const MAX_RADIUS_METERS = 50000;
+const MAP_KEY_ENV_NAMES = ['TENCENT_MAP_KEY', 'QQ_MAP_KEY'];
+const MAP_SECRET_ENV_NAMES = [
+  'TENCENT_MAP_SK',
+  'TENCENT_MAP_SECRET',
+  'TENCENT_MAP_SECRET_KEY',
+  'QQ_MAP_SK',
+  'QQ_MAP_SECRET',
+];
 const GEO_ACCURACY = {
   exact: 800,
   road: 1500,
@@ -29,39 +40,80 @@ function normalizeText(value) {
 
 function readEnvValue(names) {
   for (const name of names) {
-    const value = normalizeText(process.env[name]);
+    let value = normalizeText(process.env[name]);
     if (!value) continue;
     const prefixed = value.match(/^[A-Z0-9_]+\s*=\s*(.+)$/i);
-    return normalizeText(prefixed ? prefixed[1] : value);
+    value = normalizeText(prefixed ? prefixed[1] : value);
+    value = value.replace(/^[\s"'“”‘’]+|[\s"'“”‘’]+$/g, '');
+    return normalizeText(value);
   }
   return '';
 }
 
 function getTencentMapKey() {
-  return readEnvValue(['TENCENT_MAP_KEY', 'QQ_MAP_KEY']);
+  return readEnvValue(MAP_KEY_ENV_NAMES);
 }
 
 function getTencentMapSecret() {
-  return readEnvValue([
-    'TENCENT_MAP_SK',
-    'TENCENT_MAP_SECRET',
-    'TENCENT_MAP_SECRET_KEY',
-    'QQ_MAP_SK',
-    'QQ_MAP_SECRET',
-  ]);
+  return readEnvValue(MAP_SECRET_ENV_NAMES);
+}
+
+function looksLikeTencentMapKey(value) {
+  return /^[A-Z0-9]{5,6}(?:-[A-Z0-9]{5,6}){5}$/i.test(normalizeText(value));
+}
+
+function looksLikeSecretKey(value) {
+  const text = normalizeText(value);
+  return text.length >= 20 && /^[A-Za-z0-9]+$/.test(text) && text.indexOf('-') === -1;
+}
+
+function getMapConfigHint(status) {
+  const mapKey = getTencentMapKey();
+  const secretKey = getTencentMapSecret();
+  if (!mapKey) {
+    return '请在 channel 云函数环境变量中添加 TENCENT_MAP_KEY，值为腾讯地图开发密钥 Key。';
+  }
+  if (looksLikeSecretKey(mapKey)) {
+    return 'TENCENT_MAP_KEY 看起来像 Secret key (SK)，请改填腾讯地图开发密钥 Key；SK 应填到 TENCENT_MAP_SK。';
+  }
+  if (!looksLikeTencentMapKey(mapKey)) {
+    return 'TENCENT_MAP_KEY 格式不像腾讯地图开发密钥 Key，请确认不是 Key 名称、描述或 SK。';
+  }
+  if (Number(status) === 348 && !secretKey) {
+    return '腾讯地图返回参数错误，请确认搜索地址/地区有效；若 Key 开启了 WebServiceAPI SN校验，还需要配置 TENCENT_MAP_SK。';
+  }
+  if (Number(status) === 348 && secretKey) {
+    return '腾讯地图返回参数错误，请确认搜索地址有效；若仍失败，请检查 TENCENT_MAP_SK 是否有多余引号/空格并与 TENCENT_MAP_KEY 属于同一 Key。';
+  }
+  return '请确认腾讯地图 Key 已启用 WebServiceAPI。';
+}
+
+function getMapConfigSummary() {
+  const mapKey = getTencentMapKey();
+  const secretKey = getTencentMapSecret();
+  return {
+    hasKey: !!mapKey,
+    hasSecretKey: !!secretKey,
+    keyLooksValid: looksLikeTencentMapKey(mapKey),
+    keyLooksLikeSecretKey: looksLikeSecretKey(mapKey),
+    expectedKeyEnv: MAP_KEY_ENV_NAMES.join(' / '),
+    expectedSecretEnv: MAP_SECRET_ENV_NAMES.join(' / '),
+  };
 }
 
 function md5(value) {
   return crypto.createHash('md5').update(value).digest('hex');
 }
 
-function buildTencentMapUrl(path, params, secretKey) {
+function buildTencentMapUrl(path, params, secretKey, options = {}) {
   const entries = Object.keys(params)
     .filter((key) => params[key] !== undefined && params[key] !== null && normalizeText(params[key]) !== '')
     .sort()
     .map((key) => [key, normalizeText(params[key])]);
 
-  const rawQuery = entries.map(([key, value]) => `${key}=${value}`).join('&');
+  const rawQuery = entries
+    .map(([key, value]) => `${key}=${options.signEncodedValues ? encodeURIComponent(value) : value}`)
+    .join('&');
   const finalEntries = entries.slice();
   if (secretKey) {
     finalEntries.push(['sig', md5(`${path}?${rawQuery}${secretKey}`)]);
@@ -71,6 +123,56 @@ function buildTencentMapUrl(path, params, secretKey) {
     .map(([key, value]) => `${encodeURIComponent(key)}=${encodeURIComponent(value)}`)
     .join('&');
   return `https://apis.map.qq.com${path}?${encodedQuery}`;
+}
+
+function buildTencentMapRequestVariants(path, pathWithSlash, params, secretKey) {
+  const variants = [];
+  if (secretKey) {
+    variants.push(
+      {
+        name: 'signed-raw-noslash',
+        signed: true,
+        url: buildTencentMapUrl(path, params, secretKey),
+      },
+      {
+        name: 'signed-raw-slash',
+        signed: true,
+        url: buildTencentMapUrl(pathWithSlash, params, secretKey),
+      },
+      {
+        name: 'signed-encoded-noslash',
+        signed: true,
+        url: buildTencentMapUrl(path, params, secretKey, { signEncodedValues: true }),
+      },
+      {
+        name: 'signed-encoded-slash',
+        signed: true,
+        url: buildTencentMapUrl(pathWithSlash, params, secretKey, { signEncodedValues: true }),
+      },
+    );
+  }
+
+  variants.push(
+    {
+      name: 'unsigned-noslash',
+      signed: false,
+      url: buildTencentMapUrl(path, params, ''),
+    },
+    {
+      name: 'unsigned-slash',
+      signed: false,
+      url: buildTencentMapUrl(pathWithSlash, params, ''),
+    },
+  );
+  return variants;
+}
+
+function buildGeocoderRequestVariants(params, secretKey) {
+  return buildTencentMapRequestVariants(GEOCODER_PATH, GEOCODER_PATH_WITH_SLASH, params, secretKey);
+}
+
+function buildPlaceSearchRequestVariants(params, secretKey) {
+  return buildTencentMapRequestVariants(PLACE_SEARCH_PATH, PLACE_SEARCH_PATH_WITH_SLASH, params, secretKey);
 }
 
 function toFiniteNumber(value) {
@@ -86,12 +188,6 @@ function normalizeRadiusMeters(value) {
   const num = Number(value);
   if (!Number.isFinite(num) || num <= 0) return DEFAULT_RADIUS_METERS;
   return Math.round(clamp(num, MIN_RADIUS_METERS, MAX_RADIUS_METERS));
-}
-
-function maskPhone(value) {
-  const phone = String(value || '').replace(/\D/g, '');
-  if (phone.length !== 11) return '';
-  return `${phone.slice(0, 3)}****${phone.slice(7)}`;
 }
 
 function buildAddress(record = {}) {
@@ -233,11 +329,6 @@ function formatAccuracy(radius) {
   return `约${Math.round(value / 1000)}公里`;
 }
 
-function getEffectiveDistanceMeters(distanceMeters, marker) {
-  const accuracyRadius = Math.max(Number(marker && marker.accuracyRadius) || 0, 0);
-  return Math.max(0, distanceMeters - accuracyRadius);
-}
-
 function hasUsableGeo(record = {}) {
   const geo = readGeo(record);
   if (!isValidCoordinate(geo.latitude, geo.longitude)) return false;
@@ -341,7 +432,8 @@ function buildMarker(record, index) {
     name,
     avatarChar: name.slice(0, 1),
     sn: record.sn || '',
-    phone: maskPhone(record.phone),
+    phone: normalizeText(record.phone),
+    wechat: normalizeText(record.wechat),
     latitude: geo.latitude,
     longitude: geo.longitude,
     province: record.province || '',
@@ -390,6 +482,30 @@ function getCenter(markers) {
   };
 }
 
+function inferSearchRegion(payload = {}, items = []) {
+  const direct = normalizeText(payload.searchRegion || payload.city || payload.selectedCity || payload.province || payload.selectedProvince);
+  if (direct) return direct;
+
+  const counts = new Map();
+  items.forEach((item) => {
+    const city = normalizeText(item.city);
+    const province = normalizeText(item.province);
+    const region = city || province;
+    if (!region) return;
+    counts.set(region, (counts.get(region) || 0) + 1);
+  });
+
+  let best = '';
+  let bestCount = 0;
+  counts.forEach((count, region) => {
+    if (count > bestCount) {
+      best = region;
+      bestCount = count;
+    }
+  });
+  return best;
+}
+
 async function getPromoterMap(data, openid) {
   const payload = data || {};
   const result = await records.listAllChannels(payload, openid);
@@ -424,7 +540,7 @@ async function getPromoterMap(data, openid) {
         message: '未配置腾讯地图 Key，无法搜索门店地址',
       };
     }
-    const location = await geocodeAddress(searchAddress, mapKey, payload.searchRegion || payload.city || payload.province || '');
+    const location = await geocodeAddress(searchAddress, mapKey, inferSearchRegion(payload, items));
     searchCenter = {
       ...location,
       address: searchAddress,
@@ -450,12 +566,10 @@ async function getPromoterMap(data, openid) {
           { latitude: marker.latitude, longitude: marker.longitude },
           searchCenter,
         );
-        const effectiveDistanceMeters = getEffectiveDistanceMeters(distanceMeters, marker);
-        if (effectiveDistanceMeters <= radiusMeters) {
+        if (distanceMeters <= radiusMeters) {
           markers.push({
             ...marker,
             distanceMeters,
-            effectiveDistanceMeters,
             distanceText: formatDistance(distanceMeters),
           });
         }
@@ -473,8 +587,7 @@ async function getPromoterMap(data, openid) {
 
   if (searchCenter) {
     markers.sort((a, b) => (
-      (a.effectiveDistanceMeters || a.distanceMeters || 0)
-      - (b.effectiveDistanceMeters || b.distanceMeters || 0)
+      (a.distanceMeters || 0) - (b.distanceMeters || 0)
     ));
     markers = reindexMarkers(markers);
   }
@@ -496,7 +609,11 @@ async function getPromoterMap(data, openid) {
 
 function requestJson(url) {
   return new Promise((resolve, reject) => {
-    const req = https.get(url, (res) => {
+    const req = https.get(url, {
+      headers: {
+        'x-legacy-url-decode': 'no',
+      },
+    }, (res) => {
       let body = '';
       res.setEncoding('utf8');
       res.on('data', (chunk) => {
@@ -526,26 +643,85 @@ function wait(ms) {
   return new Promise(resolve => setTimeout(resolve, ms));
 }
 
+async function requestFirstSuccessfulLocation(variants, readLocation) {
+  let firstFailure = null;
+  for (const variant of variants) {
+    const result = await requestJson(variant.url);
+    const location = readLocation(result);
+    if (location) return { result, location, variant: variant.name };
+    if (!firstFailure) firstFailure = result;
+  }
+  return { result: firstFailure, location: null, variant: '' };
+}
+
+function readGeocoderLocation(result) {
+  if (!result || Number(result.status) !== 0) return null;
+  const location = result.result && result.result.location;
+  const latitude = toFiniteNumber(location && location.lat);
+  const longitude = toFiniteNumber(location && location.lng);
+  if (!isValidCoordinate(latitude, longitude)) return null;
+  return { latitude, longitude };
+}
+
+function readPlaceSearchLocation(result) {
+  if (!result || Number(result.status) !== 0) return null;
+  const rows = (result.data || result.result || []);
+  const first = Array.isArray(rows) ? rows[0] : null;
+  const location = first && first.location;
+  const latitude = toFiniteNumber(location && location.lat);
+  const longitude = toFiniteNumber(location && location.lng);
+  if (!isValidCoordinate(latitude, longitude)) return null;
+  return {
+    latitude,
+    longitude,
+    resolvedAddress: first.address || first.title || '',
+  };
+}
+
+async function searchPlaceAddress(keyword, key, region) {
+  const regionName = normalizeText(region);
+  if (!regionName) return { location: null, result: null, variant: '' };
+  const params = {
+    keyword,
+    boundary: `region(${regionName},1)`,
+    page_size: 1,
+    page_index: 1,
+    key,
+  };
+  const secretKey = getTencentMapSecret();
+  const search = await requestFirstSuccessfulLocation(
+    buildPlaceSearchRequestVariants(params, secretKey),
+    readPlaceSearchLocation,
+  );
+  return search;
+}
+
 async function geocodeAddress(address, key, region) {
   const params = { address, key };
-  if (region) params.region = region;
-  const url = buildTencentMapUrl(GEOCODER_PATH, params, getTencentMapSecret());
-  const result = await requestJson(url);
+  const secretKey = getTencentMapSecret();
+  const geocoder = await requestFirstSuccessfulLocation(
+    buildGeocoderRequestVariants(params, secretKey),
+    readGeocoderLocation,
+  );
+
+  if (geocoder.location) return geocoder.location;
+
+  const placeSearch = await searchPlaceAddress(address, key, region);
+  if (placeSearch.location) return placeSearch.location;
+
+  const result = placeSearch.result || geocoder.result;
+  if (result && Number(result.status) === 0) {
+    throw new Error('地址解析未返回有效坐标');
+  }
   if (!result || result.status !== 0) {
     const status = result && result.status !== undefined ? `错误码${result.status}` : '未知错误';
     const message = (result && result.message) || '地址解析失败';
     const hint = result && Number(result.status) === 348
-      ? '。请检查腾讯地图 Key 是否启用 WebServiceAPI；如果开启了 SN 校验，请在 channel 云函数环境变量添加 TENCENT_MAP_SK'
+      ? `。${getMapConfigHint(result.status)}`
       : '';
     throw new Error(`${status}：${message}${hint}`);
   }
-  const location = result.result && result.result.location;
-  const latitude = toFiniteNumber(location && location.lat);
-  const longitude = toFiniteNumber(location && location.lng);
-  if (!isValidCoordinate(latitude, longitude)) {
-    throw new Error('地址解析未返回有效坐标');
-  }
-  return { latitude, longitude };
+  throw new Error('地址解析失败');
 }
 
 function buildCandidateCacheKey(candidate) {
@@ -726,6 +902,90 @@ async function geocodePromoters(data, openid) {
   };
 }
 
+async function checkMapConfig(data = {}) {
+  const mapKey = getTencentMapKey();
+  const secretKey = getTencentMapSecret();
+  const config = getMapConfigSummary();
+  if (!mapKey) {
+    return {
+      success: false,
+      code: 'missing_map_key',
+      config,
+      message: getMapConfigHint(),
+    };
+  }
+
+  const address = normalizeText(data.address) || '北京市';
+  const region = normalizeText(data.region);
+  const params = { address, key: mapKey };
+
+  try {
+    const checks = [];
+    let passedVariant = '';
+    let passedResult = null;
+    for (const variant of buildGeocoderRequestVariants(params, secretKey)) {
+      const result = await requestJson(variant.url);
+      const success = !!(result && Number(result.status) === 0);
+      checks.push({
+        name: variant.name,
+        signed: variant.signed,
+        success,
+        code: result && result.status,
+        message: (result && result.message) || '',
+      });
+      if (success) {
+        passedVariant = variant.name;
+        passedResult = result;
+        break;
+      }
+    }
+    if (!passedResult && region) {
+      const placeParams = {
+        keyword: address,
+        boundary: `region(${region},1)`,
+        page_size: 1,
+        page_index: 1,
+        key: mapKey,
+      };
+      for (const variant of buildPlaceSearchRequestVariants(placeParams, secretKey)) {
+        const result = await requestJson(variant.url);
+        const success = !!readPlaceSearchLocation(result);
+        checks.push({
+          name: `place:${variant.name}`,
+          signed: variant.signed,
+          success,
+          code: result && result.status,
+          message: (result && result.message) || '',
+        });
+        if (success) {
+          passedVariant = `place:${variant.name}`;
+          passedResult = result;
+          break;
+        }
+      }
+    }
+    const failedResult = checks[0] || {};
+    return {
+      success: !!passedResult,
+      code: passedResult ? passedResult.status : failedResult.code,
+      message: passedResult ? passedResult.message : (failedResult.message || ''),
+      config,
+      passedVariant,
+      checks,
+      hint: !passedResult
+        ? getMapConfigHint(failedResult.code)
+        : '',
+    };
+  } catch (err) {
+    return {
+      success: false,
+      code: 'request_failed',
+      config,
+      message: (err && err.message) || '地图服务请求失败',
+    };
+  }
+}
+
 async function geocodeRecordById(id, options = {}) {
   const recordId = Number(id);
   if (!recordId) return { success: false, message: '记录ID无效' };
@@ -768,4 +1028,5 @@ module.exports = {
   geocodePromoters,
   geocodeRecordById,
   autoGeocodeRecord,
+  checkMapConfig,
 };

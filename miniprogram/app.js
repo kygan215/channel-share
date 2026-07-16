@@ -6,7 +6,7 @@ App({
     }
 
     wx.cloud.init({
-      env: 'cloud1-d7gvio3817ca58eb3',
+      env: 'cloud1-d5gfb7v1q8f907e71',
       traceUser: true,
     });
 

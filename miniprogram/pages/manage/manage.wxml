@@ -26,10 +26,6 @@
       <text wx:if="{{searchText}}" class="search-clear" bindtap="onSearchInput" data-value="">✕</text>
     </view>
     <view class="toolbar-btns">
-      <button class="btn-map" bindtap="goToMap">
-        <text class="btn-icon">⌖</text>
-        <text>地图</text>
-      </button>
       <button wx:if="{{canAdd}}" class="btn-add" bindtap="goToAdd">
         <text class="btn-icon">＋</text>
         <text>新增</text>

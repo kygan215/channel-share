@@ -68,6 +68,7 @@ function formatPendingHealthCertRecord(doc) {
     stores: doc.stores || doc.experience || '',
     creatorUserId: doc.creatorUserId || '',
     recorderName: doc.recorderName || doc.creatorName || '',
+    recorderDepartment: doc.recorderDepartment || doc.recorderChannelDepartment || '',
     recorderPosition: doc.recorderPosition || '',
     healthCert,
     createdAt: doc.createdAt || null,

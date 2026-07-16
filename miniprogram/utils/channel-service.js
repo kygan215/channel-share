@@ -17,6 +17,10 @@
 async function loginByWechat() {
   if (wx.getStorageSync('account_logged_out')) return '';
 
+  if (wx.getStorageSync('privacy_agreed')) {
+    await loginByWecomIfAvailable();
+  }
+
   const cachedOpenid = wx.getStorageSync('_openid') || ((wx.getStorageSync('userInfo') || {}).openid);
   if (cachedOpenid) return cachedOpenid;
 
@@ -29,6 +33,43 @@ async function loginByWechat() {
     wx.setStorageSync('userInfo', { ...userInfo, openid });
   }
   return openid;
+}
+
+async function loginByWecomIfAvailable() {
+  if (!wx.qy || typeof wx.qy.login !== 'function') return null;
+
+  const lastCheckedAt = Number(wx.getStorageSync('_wecom_checked_at') || 0);
+  if (lastCheckedAt > Date.now() - 10 * 60 * 1000) {
+    return wx.getStorageSync('_wecom_auth') || null;
+  }
+
+  try {
+    const loginResult = await new Promise((resolve, reject) => {
+      wx.qy.login({ success: resolve, fail: reject });
+    });
+    if (!loginResult || !loginResult.code) return null;
+
+    const res = await wx.cloud.callFunction({
+      name: 'channel',
+      data: { action: 'wecomLogin', data: { code: loginResult.code } },
+    });
+    const result = res.result || {};
+    wx.setStorageSync('_wecom_checked_at', Date.now());
+    if (result.success && result.enterpriseMember) {
+      wx.setStorageSync('_wecom_auth', result);
+      if (result.openid) {
+        wx.setStorageSync('_openid', result.openid);
+        const userInfo = wx.getStorageSync('userInfo') || {};
+        wx.setStorageSync('userInfo', { ...userInfo, openid: result.openid });
+      }
+      return result;
+    }
+    wx.removeStorageSync('_wecom_auth');
+    return null;
+  } catch (err) {
+    console.warn('企业微信身份校验失败:', err && (err.errMsg || err.message));
+    return null;
+  }
 }
 
 function isAccountLoggedOut() {
@@ -377,12 +418,14 @@ function buildHireByIdentity() {
   const userInfo = wx.getStorageSync('userInfo') || {}; // 读取用户信息
   const province = userInfo.province || '';   // 省份
   const city = userInfo.city || '';           // 城市
+  const department = userInfo.department || userInfo.channelDepartment || ''; // 渠道/部门
   const position = userInfo.position || '';   // 职位
   const realName = userInfo.realName || '';   // 真实姓名
   const nickname = userInfo.nickname || userInfo.wechatNickname || '';   // 昵称
   const parts = [];
   const region = province + city;             // 合并省+市
   if (region) parts.push(region);             // 如果有省市区信息就加进去
+  if (department) parts.push(department);
   if (position) parts.push(position);         // 有职位就加进去
   if (realName || nickname) parts.push(realName || nickname); // 真实姓名优先
   // 用 · 连接，比如"广东省深圳市 · 区域经理 · 张三"
@@ -481,6 +524,7 @@ function buildRecorderRegionText(item) {
 
 function buildRecorderIdentity(item) {
   const region = buildRecorderRegionText(item);
+  const department = cleanDisplayText(item.recorderDepartment || item.recorderChannelDepartment);
   const position = cleanDisplayText(item.recorderPosition);
   const name = cleanDisplayText(
     item.recorderRealName
@@ -488,7 +532,7 @@ function buildRecorderIdentity(item) {
     || item.realName
     || item.recorderNickname
   );
-  return `${region}${position}${name}`;
+  return [region, department, position, name].filter(Boolean).join('');
 }
 
 // getLatestHireInfo：获取最近一次聘用信息
@@ -558,6 +602,7 @@ function processData(options) {
       item.sn, item.name, item.province, item.city, item.district,
       item.street, item.phone, item.wechat, item.age, item.remark,
       item.baseSalary, item.recorderNickname, item.recorderRealName,
+      item.recorderDepartment, item.recorderChannelDepartment,
       item.recorderPosition, item.recorderProvince, item.recorderCity,
       item.recorderDistrict,
       item.blacklisted ? '风险标记' : '',

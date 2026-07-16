@@ -133,30 +133,8 @@
   backdrop-filter: blur(10rpx);
 }
 
-.btn-map {
-  flex: 1;
-  height: 68rpx;
-  line-height: 68rpx;
-  background: rgba(255, 255, 255, 0.18);
-  color: #fff;
-  border-radius: var(--radius-round);
-  font-size: var(--font-md);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6rpx;
-  border: 2rpx solid rgba(255, 255, 255, 0.12);
-  font-weight: 600;
-  backdrop-filter: blur(10rpx);
-}
-
 .btn-add:active {
   background: rgba(255, 255, 255, 0.4);
-  transform: scale(0.97);
-}
-
-.btn-map:active {
-  background: rgba(255, 255, 255, 0.32);
   transform: scale(0.97);
 }
 

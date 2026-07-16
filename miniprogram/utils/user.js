@@ -19,12 +19,14 @@ function buildHireByIdentity() {
   const userInfo = wx.getStorageSync('userInfo') || {};
   const province = userInfo.province || '';
   const city = userInfo.city || '';
+  const department = userInfo.department || userInfo.channelDepartment || '';
   const position = userInfo.position || '';
   const realName = userInfo.realName || '';
   const nickname = userInfo.nickname || userInfo.wechatNickname || '';
   const parts = [];
   const region = province + city;
   if (region) parts.push(region);
+  if (department) parts.push(department);
   if (position) parts.push(position);
   if (realName || nickname) parts.push(realName || nickname);
   return parts.join(' · ') || nickname || '匿名用户';

@@ -121,29 +121,26 @@ function buildSearchCenterMarker(center) {
     id: 900000001,
     latitude,
     longitude,
-    iconPath: '/images/logo.png',
+    iconPath: '/images/icons/home-active.png',
     width: 30,
     height: 30,
-    joinCluster: false,
-    callout: {
-      content: center.address || '门店位置',
-      color: '#0f172a',
-      fontSize: 12,
-      borderRadius: 6,
-      bgColor: '#ffffff',
-      padding: 8,
-      display: 'ALWAYS',
-    },
-    label: {
-      content: '门店',
-      color: '#ffffff',
-      fontSize: 10,
-      bgColor: '#d97706',
-      borderRadius: 8,
-      padding: 4,
-      anchorX: 8,
-      anchorY: -30,
-    },
+  };
+}
+
+function buildNativePromoterMarker(marker) {
+  const id = Number(marker && marker.id);
+  const latitude = Number(marker && marker.latitude);
+  const longitude = Number(marker && marker.longitude);
+  if (!Number.isInteger(id) || !Number.isFinite(latitude) || !Number.isFinite(longitude)) {
+    return null;
+  }
+  return {
+    id,
+    latitude,
+    longitude,
+    iconPath: '/images/icons/usercenter-active.png',
+    width: 30,
+    height: 30,
   };
 }
 
@@ -209,7 +206,6 @@ Page({
     summaryCount: 0,
     summaryLabel: '已定位',
     selectedRecordAccuracyText: '',
-    recordActionText: '查看资料',
     searchButtonLoading: false,
     showGeocodeProgress: false,
     showResultList: false,
@@ -280,7 +276,6 @@ Page({
       authorized,
       isAdmin: !!(auth && auth.isAdmin),
       showNoAuthPanel: !authorized,
-      recordActionText: auth && auth.isAdmin ? '编辑资料' : '查看资料',
     });
 
     if (!authorized) {
@@ -346,19 +341,16 @@ Page({
       const center = result.center || DEFAULT_CENTER;
       const searchCenter = result.searchCenter || (this.data.searchMode ? this.data.searchCenter : null);
       const radiusMeters = result.radiusMeters || this.data.radiusMeters;
-      const rawMarkers = (result.markers || []).map((marker) => decorateMarker({
-        ...marker,
-        iconPath: '/images/logo.png',
-        width: 26,
-        height: 34,
-        joinCluster: true,
-      }));
+      const rawMarkers = (result.markers || []).map((marker) => decorateMarker(marker));
       const spreadResult = spreadOverlappingMarkers(rawMarkers, this.data.searchMode
         ? { baseRadiusMeters: 24, ringStepMeters: 18, maxRadiusMeters: 120 }
         : {});
       const markers = spreadResult.markers;
       const searchCenterMarker = buildSearchCenterMarker(searchCenter);
-      const mapMarkers = searchCenterMarker ? [searchCenterMarker, ...markers] : markers;
+      const nativePromoterMarkers = markers.map(buildNativePromoterMarker).filter(Boolean);
+      const mapMarkers = searchCenterMarker
+        ? [searchCenterMarker, ...nativePromoterMarkers]
+        : nativePromoterMarkers;
       const geocoded = result.geocoded || markers.length;
       const pending = result.pending || 0;
       const failed = result.failed || 0;
@@ -529,7 +521,6 @@ Page({
       selectedRecordAccuracyText: marker.approximate && marker.accuracyText
         ? ` ${marker.accuracyText}`
         : '',
-      recordActionText: this.data.isAdmin ? '编辑资料' : '查看资料',
       latitude: marker.latitude,
       longitude: marker.longitude,
       scale: Math.max(this.data.scale || 14, 15),
@@ -548,6 +539,44 @@ Page({
     const markerId = Number(e.currentTarget.dataset.id);
     const marker = this.data.markers.find((item) => item.id === markerId);
     this.selectMarker(marker);
+  },
+
+  copyContact(e) {
+    const dataset = (e && e.currentTarget && e.currentTarget.dataset) || {};
+    const value = String(dataset.value || '').trim();
+    const label = dataset.label || '联系方式';
+    if (!value) {
+      wx.showToast({ title: `暂无${label}`, icon: 'none' });
+      return;
+    }
+    wx.setClipboardData({
+      data: value,
+      success: () => {
+        wx.showToast({
+          title: label === '微信号' ? '微信号已复制，请到微信添加好友' : `${label}已复制`,
+          icon: 'none',
+          duration: 2200,
+        });
+      },
+    });
+  },
+
+  callPhone(e) {
+    const dataset = (e && e.currentTarget && e.currentTarget.dataset) || {};
+    const phoneNumber = String(dataset.phone || '').trim().replace(/[^\d+]/g, '');
+    if (!phoneNumber || phoneNumber.includes('*')) {
+      wx.showToast({ title: '暂无可拨打的手机号', icon: 'none' });
+      return;
+    }
+    wx.makePhoneCall({
+      phoneNumber,
+      fail: (err) => {
+        const message = err && err.errMsg && /cancel/i.test(err.errMsg)
+          ? ''
+          : '无法调起拨号，请复制号码后重试';
+        if (message) wx.showToast({ title: message, icon: 'none' });
+      },
+    });
   },
 
   onAddressInput(e) {
@@ -705,10 +734,19 @@ Page({
     });
   },
 
-  goToRecord() {
+  viewRecord() {
     const record = this.data.selectedRecord;
     if (!record || !record.recordId) return;
-    const readOnlyParam = this.data.isAdmin ? '' : '&readonly=1';
-    wx.navigateTo({ url: `/pages/add/add?id=${record.recordId}${readOnlyParam}` });
+    wx.navigateTo({ url: `/pages/promoter-detail/promoter-detail?id=${record.recordId}` });
+  },
+
+  editRecord() {
+    if (!this.data.isAdmin) {
+      wx.showToast({ title: '仅管理员可编辑资料', icon: 'none' });
+      return;
+    }
+    const record = this.data.selectedRecord;
+    if (!record || !record.recordId) return;
+    wx.navigateTo({ url: `/pages/add/add?id=${record.recordId}` });
   },
 });

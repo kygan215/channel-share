@@ -48,6 +48,8 @@ function normalizeAllRecord(record) {
     record.baseSalary,
     record.recorderRealName,
     record.recorderNickname,
+    record.recorderDepartment,
+    record.recorderChannelDepartment,
     record.recorderPosition,
     record.recorderProvince,
     record.recorderCity,
@@ -404,6 +406,10 @@ function buildEditableData(data) {
 
 async function addRecord(data, openid, options = {}) {
   const payload = data || {};
+  const name = normalizeText(payload.name);
+  if (!name) {
+    return { success: false, message: '请输入姓名' };
+  }
   const phone = normalizePhone(payload.phone);
 
   if (phone) {
@@ -423,7 +429,7 @@ async function addRecord(data, openid, options = {}) {
   const record = {
     id: now,
     sn: payload.sn || 0,
-    name: payload.name || '',
+    name,
     province: payload.province || '',
     city: payload.city || '',
     district: payload.district || '',
@@ -446,6 +452,8 @@ async function addRecord(data, openid, options = {}) {
     recorderUserId: payload.recorderUserId || openid,
     recorderRealName: payload.recorderRealName || payload.recorderName || payload.realName || '',
     recorderNickname: payload.recorderNickname || '',
+    recorderDepartment: payload.recorderDepartment || payload.recorderChannelDepartment || payload.department || '',
+    recorderChannelDepartment: payload.recorderChannelDepartment || payload.recorderDepartment || payload.department || '',
     recorderPosition: payload.recorderPosition || '',
     recorderProvince: payload.recorderProvince || '',
     recorderCity: payload.recorderCity || '',

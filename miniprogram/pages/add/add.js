@@ -578,6 +578,8 @@ Page({
               recorderUserId: currentUserId,
               recorderRealName: userInfo.realName || userInfo.name || '',
               recorderNickname: userInfo.nickname || userInfo.wechatNickname || '',
+              recorderDepartment: userInfo.department || userInfo.channelDepartment || '',
+              recorderChannelDepartment: userInfo.channelDepartment || userInfo.department || '',
               recorderPosition: userInfo.position || '',
               recorderProvince: userInfo.province || userInfo.region || '',
               recorderCity: userInfo.city || '',

@@ -6,7 +6,7 @@ const PHONE_CODE_TTL = 10 * 60 * 1000;
 const PHONE_CODE_RESEND_INTERVAL = 60 * 1000;
 const PHONE_CODE_MAX_ATTEMPTS = 5;
 const PHONE_CODE_DAILY_LIMIT = 10;
-// 临时体验版测试开关：true 时验证码不会发短信，会直接返回给前端弹窗显示。
+// 临时体验版测试开关：true 时验证码不会发短信，也不会返回给前端。
 // 正式上线前必须改回 false，并改用 SMS_PROVIDER=cloudbase 等真实短信配置。
 const TEMP_ENABLE_SMS_DEBUG_CODE = false;
 
@@ -86,13 +86,14 @@ async function fetchAll(collectionName, buildQuery) {
 
 function buildApplicationReason(data) {
   const region = String((data && data.region) || '').trim();
+  const department = String((data && (data.department || data.channelDepartment)) || '').trim();
   const position = String((data && data.position) || '').trim();
   const realName = String((data && data.realName) || '').trim();
   const reason = String((data && data.reason) || '').trim();
   const fallback = String((data && data.applicationReason) || '').trim();
   if (fallback) return fallback;
 
-  const personalTag = [region, position, realName].filter(Boolean).join('');
+  const personalTag = [region, department, position, realName].filter(Boolean).join('');
   return `${personalTag || '未填写个人标签'}因为${reason || '业务需要'}申请开通授权`;
 }
 
@@ -225,8 +226,7 @@ async function sendSmsCode(phone, code) {
     return {
       success: true,
       provider: 'debug',
-      debugCode: code,
-      message: '调试模式：验证码已返回给前端',
+      message: '调试模式已启用，但验证码不会返回给前端',
     };
   }
 
@@ -235,7 +235,7 @@ async function sendSmsCode(phone, code) {
       return { success: false, message: '当前 wx-server-sdk 不支持 cloudbase.sendSms' };
     }
 
-    const envId = process.env.SMS_ENV || 'cloud1-d7gvio3817ca58eb3';
+    const envId = process.env.SMS_ENV || 'cloud1-d5gfb7v1q8f907e71';
     const payload = {
       env: envId,
       phoneNumberList: [`+86${phone}`],
@@ -316,7 +316,6 @@ async function sendPhoneCode(openid, data) {
       success: true,
       message: '验证码已发送',
       expiresIn: Math.floor(PHONE_CODE_TTL / 1000),
-      debugCode: sendResult.debugCode || '',
     };
   } catch (e) {
     console.error('sendPhoneCode error:', e);
@@ -377,6 +376,64 @@ async function verifyPhoneCode(openid, data) {
   }
 }
 
+async function getWechatPhoneNumber(code) {
+  if (!code) return { success: false, message: '未获取到微信手机号授权码' };
+
+  try {
+    if (
+      cloud.openapi
+      && cloud.openapi.phonenumber
+      && cloud.openapi.phonenumber.getPhoneNumber
+    ) {
+      const result = await cloud.openapi.phonenumber.getPhoneNumber({ code });
+      const errcode = result.errcode !== undefined ? result.errcode : result.errCode;
+      if (errcode && errcode !== 0) {
+        return { success: false, message: result.errmsg || result.errMsg || '微信手机号获取失败' };
+      }
+      const phoneInfo = result.phone_info || result.phoneInfo || {};
+      return {
+        success: true,
+        phone: normalizePhone(phoneInfo.phoneNumber || phoneInfo.purePhoneNumber || ''),
+        raw: result,
+      };
+    }
+  } catch (e) {
+    return { success: false, message: (e && (e.errMsg || e.message)) || '微信手机号获取失败' };
+  }
+
+  return { success: false, message: '当前云函数 SDK 暂不支持微信手机号授权，请手动填写手机号' };
+}
+
+async function bindWechatPhone(openid, data) {
+  const code = String((data && data.code) || '').trim();
+  const result = await getWechatPhoneNumber(code);
+  if (!result.success) return result;
+  const phone = normalizePhone(result.phone);
+  if (!isValidPhone(phone)) {
+    return { success: false, message: '未识别到有效手机号，请手动填写' };
+  }
+
+  try {
+    await bindPhoneUser(openid, phone);
+    const whitelistDoc = await getWhitelistDoc(phone);
+    const authorized = !!whitelistDoc;
+    if (authorized) {
+      await bindWhitelistUser(openid, phone, 'wechat_phone');
+    }
+    return {
+      success: true,
+      phone,
+      phoneVerified: true,
+      authorized,
+      role: authorized ? 'viewer' : null,
+      message: authorized ? '手机号已验证，已开通团队数据权限' : '手机号已验证，可作为申请辅助信息',
+    };
+  } catch (e) {
+    console.error('bindWechatPhone error:', e);
+    return { success: false, message: (e && e.message) || '手机号绑定失败，请稍后重试' };
+  }
+}
+
 async function whitelistCheck(openid, data) {
   const result = await verifyPhoneCode(openid, data);
   if (!result.success) return result;
@@ -422,6 +479,8 @@ async function whitelistApply(openid, data) {
       phone,
       nickname: String((data && data.nickname) || '').trim(),
       realName: String((data && data.realName) || '').trim(),
+      department: String((data && (data.department || data.channelDepartment)) || '').trim(),
+      channelDepartment: String((data && (data.channelDepartment || data.department)) || '').trim(),
       position: String((data && data.position) || '').trim(),
       region: String((data && data.region) || '').trim(),
       province: String((data && data.province) || '').trim(),
@@ -720,6 +779,7 @@ async function deleteAccount(openid) {
 module.exports = {
   sendPhoneCode,
   verifyPhoneCode,
+  bindWechatPhone,
   whitelistCheck,
   whitelistApply,
   whitelistAdd,

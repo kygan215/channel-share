@@ -48,6 +48,13 @@ async function getUserRole(openidInput) {
     const res = await db.collection('users').where({ openid }).limit(1).get();
     const role = res.data.length > 0 ? String(res.data[0].role || '') : '';
     if (role === 'viewer') return 'viewer';
+    if (
+      role === 'wecom_viewer'
+      && Number(res.data[0].wecomExpiresAt || 0) > Date.now()
+      && res.data[0].wecomUserId
+    ) {
+      return 'wecom_viewer';
+    }
   } catch (e) {}
 
   const verifiedPhones = new Set();
@@ -107,7 +114,7 @@ async function authCheck(openidInput) {
         openid,
       };
     }
-    if (role === 'viewer') {
+    if (role === 'viewer' || role === 'wecom_viewer') {
       return {
         success: true,
         isAdmin: false,
@@ -117,6 +124,8 @@ async function authCheck(openidInput) {
         canViewTeamData: true,
         registered: true,
         role: 'viewer',
+        enterpriseMember: role === 'wecom_viewer',
+        authSource: role === 'wecom_viewer' ? 'wecom' : 'approval',
         openid,
       };
     }
@@ -125,11 +134,13 @@ async function authCheck(openidInput) {
       success: true,
       isAdmin: false,
       isViewer: false,
-      isMember: member,
-      canUseOwnData: member,
+      isMember: true,
+      canUseOwnData: true,
       canViewTeamData: false,
-      registered: member,
-      role: member ? 'member' : null,
+      registered: true,
+      role: 'member',
+      phoneVerified: member,
+      authSource: member ? 'phone' : 'wechat_self_service',
       openid,
     };
   } catch (e) {
@@ -137,11 +148,12 @@ async function authCheck(openidInput) {
       success: true,
       isAdmin: false,
       isViewer: false,
-      isMember: false,
-      canUseOwnData: false,
+      isMember: true,
+      canUseOwnData: true,
       canViewTeamData: false,
-      registered: false,
-      role: null,
+      registered: true,
+      role: 'member',
+      authSource: 'wechat_self_service',
       openid,
     };
   }
@@ -169,7 +181,19 @@ async function authAddUser(adminOpenidInput, data) {
 
   const existing = await db.collection('users').where({ openid: targetOpenid }).get();
   if (existing.data.length > 0) {
-    return { success: false, message: '该用户已存在' };
+    const targetUser = existing.data[0];
+    if (targetUser.role === role) {
+      return { success: false, message: role === 'admin' ? '该用户已经是管理员' : '该用户已拥有此权限' };
+    }
+    await db.collection('users').doc(targetUser._id).update({
+      data: {
+        role,
+        updatedAt: Date.now(),
+        addedBy: adminOpenid,
+        previousRole: targetUser.role || '',
+      },
+    });
+    return { success: true, upgraded: true, role };
   }
 
   await db.collection('users').add({

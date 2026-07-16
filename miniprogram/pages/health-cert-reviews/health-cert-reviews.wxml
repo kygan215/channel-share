@@ -109,6 +109,10 @@
           <text class="detail-label">上传人</text>
           <text class="detail-value">{{detail.recorderName || detail.creatorUserId || '未记录'}}</text>
         </view>
+        <view class="detail-row">
+          <text class="detail-label">渠道/部门</text>
+          <text class="detail-value">{{detail.recorderDepartment || '未填写'}}</text>
+        </view>
       </view>
 
       <input class="reject-input" placeholder="驳回原因（选填）" value="{{rejectReason}}" bindinput="onRejectReasonInput" />

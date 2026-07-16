@@ -113,10 +113,59 @@
         <text wx:if="{{selectedRecord.blacklisted}}" class="record-tag risk">风险</text>
         <text wx:if="{{selectedRecord.distanceText}}" class="record-tag distance">{{selectedRecord.distanceText}}</text>
         <text wx:if="{{selectedRecord.approximate}}" class="record-tag rough">粗略定位{{selectedRecordAccuracyText}}</text>
-        <text wx:if="{{selectedRecord.phone}}" class="record-tag neutral">{{selectedRecord.phone}}</text>
         <text wx:if="{{selectedRecord.overlapCount > 1}}" class="record-tag neutral">重叠 {{selectedRecord.overlapIndex}}/{{selectedRecord.overlapCount}}</text>
       </view>
-      <button class="record-action" bindtap="goToRecord">{{recordActionText}}</button>
+      <view wx:if="{{selectedRecord.phone || selectedRecord.wechat}}" class="contact-list">
+        <view
+          wx:if="{{selectedRecord.phone}}"
+          class="contact-row"
+          data-value="{{selectedRecord.phone}}"
+          data-label="手机号"
+          bindlongpress="copyContact"
+        >
+          <view class="contact-main">
+            <text class="contact-label">手机号</text>
+            <text class="contact-value" selectable user-select>{{selectedRecord.phone}}</text>
+          </view>
+          <view class="contact-actions">
+            <button
+              class="contact-btn secondary"
+              data-value="{{selectedRecord.phone}}"
+              data-label="手机号"
+              bindtap="copyContact"
+            >复制</button>
+            <button
+              class="contact-btn primary"
+              data-phone="{{selectedRecord.phone}}"
+              bindtap="callPhone"
+            >拨打</button>
+          </view>
+        </view>
+        <view
+          wx:if="{{selectedRecord.wechat}}"
+          class="contact-row"
+          data-value="{{selectedRecord.wechat}}"
+          data-label="微信号"
+          bindlongpress="copyContact"
+        >
+          <view class="contact-main">
+            <text class="contact-label">微信号</text>
+            <text class="contact-value" selectable user-select>{{selectedRecord.wechat}}</text>
+          </view>
+          <view class="contact-actions">
+            <button
+              class="contact-btn primary"
+              data-value="{{selectedRecord.wechat}}"
+              data-label="微信号"
+              bindtap="copyContact"
+            >复制微信号</button>
+          </view>
+        </view>
+      </view>
+      <view class="record-action-row">
+        <button class="record-action secondary" bindtap="viewRecord">查看资料</button>
+        <button wx:if="{{isAdmin}}" class="record-action primary" bindtap="editRecord">编辑资料</button>
+      </view>
     </view>
 
     <view wx:else class="map-actions">
